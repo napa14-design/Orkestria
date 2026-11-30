@@ -7,6 +7,21 @@
 
 ---
 
+## 2026-11-30 — Baixar Locais e Tarefas em planilha
+
+Pedido da operação: botão "⬇ Planilha" em Estrutura › Locais e Estrutura › Tarefas. Baixa um .xlsx
+com as linhas que estão na tela (a mesma sede, busca e filtro), então não abre dado que a pessoa já não
+visse. Cabeçalho fixo e com filtro, número como número (metragem, intensidade, tempo previsto, m²/hora),
+texto que começa com "=" entra como texto, e uma aba "Sobre" com sede, busca, total e quando foi gerada.
+
+Genérico no `CrudManager` (prop `exportar`): outras listas ganham o botão declarando as colunas. O
+`exceljs` só carrega no clique.
+
+Arquivos: `lib/planilha.ts`, `components/CrudManager.tsx`, `app/(app)/locais/page.tsx`,
+`app/(app)/tarefas/page.tsx`, `testes/planilha.test.ts`.
+
+---
+
 ## 2026-11-25 — Total de funcionários no topo da tela
 
 Pedido da operação. Em Pessoas › Funcionários, uma faixa acima da lista: quantos ativos na unidade

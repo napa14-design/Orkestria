@@ -421,6 +421,35 @@ export default function PaginaTarefas() {
         { key: "ativo", rotulo: "Ativa", tipo: "checkbox", padrao: true },
         { key: "observacoes", rotulo: "Observações", tipo: "textarea", inteira: true },
       ]}
+      exportar={{
+        nome: "Tarefas",
+        colunas: [
+          { titulo: "Tarefa", valor: (t) => t.nome_tarefa, largura: 42 },
+          { titulo: "Sede", valor: (t) => nomeSede(t.sede_id), largura: 22 },
+          { titulo: "Local", valor: (t) => localPorId(t.local_id)?.nome_local ?? "", largura: 30 },
+          { titulo: "Categoria", valor: (t) => categoriaPorId(t.categoria_id)?.nome ?? "", largura: 20 },
+          { titulo: "Regra", valor: (t) => REGRAS.find((r) => r.valor === t.regra_calculo)?.rotulo.split(" (")[0] ?? t.regra_calculo, largura: 14 },
+          { titulo: "Tempo previsto (min)", valor: (t) => tempoPrevistoMin(t, localPorId(t.local_id), fatorDoTipo), tipo: "inteiro", largura: 19 },
+          {
+            titulo: "m²/hora",
+            tipo: "inteiro",
+            valor: (t) => {
+              const l = localPorId(t.local_id);
+              const min = tempoPrevistoMin(t, l, fatorDoTipo);
+              return l?.metragem && min ? Math.round(l.metragem / (min / 60)) : null;
+            },
+          },
+          { titulo: "Prioridade", valor: (t) => rotuloPrioridade(nivelPrioridade(t, localPorId(t.local_id))), largura: 11 },
+          { titulo: "Esforço", valor: (t) => TIPOS_SERVICO.find((x) => x.valor === t.tipo_servico)?.rotulo.split(" (")[0] ?? "", largura: 14 },
+          { titulo: "Frequência", valor: (t) => FREQUENCIAS.find((f) => f.valor === t.frequencia)?.rotulo ?? t.frequencia, largura: 12 },
+          { titulo: "Dias", valor: (t) => (t.frequencia === "semanal" && t.dias_semana ? rotularDiasSemana(t.dias_semana) : ""), largura: 14 },
+          { titulo: "Janela", valor: (t) => (t.janela_inicio && t.janela_fim ? `${t.janela_inicio}–${t.janela_fim}` : ""), largura: 12 },
+          { titulo: "Crítica", valor: (t) => (t.critica ? (t.critica_dias ? `Sim (${rotularDiasSemana(t.critica_dias)})` : "Sim") : ""), largura: 12 },
+          { titulo: "Só para", valor: (t) => (t.restricao_genero === "feminino" ? "Mulheres" : t.restricao_genero === "masculino" ? "Homens" : ""), largura: 10 },
+          { titulo: "Status", valor: (t) => (t.ativo ? "Ativa" : "Inativa"), largura: 9 },
+          { titulo: "Observações", valor: (t) => t.observacoes, largura: 40 },
+        ],
+      }}
       colunas={[
         { key: "nome_tarefa", rotulo: "Tarefa" },
         {

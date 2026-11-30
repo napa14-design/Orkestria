@@ -188,6 +188,20 @@ export default function PaginaLocais() {
         { key: "ativo", rotulo: "Ativo", tipo: "checkbox", padrao: true },
         { key: "observacoes", rotulo: "Observações", tipo: "textarea", inteira: true },
       ]}
+      exportar={{
+        nome: "Locais",
+        colunas: [
+          { titulo: "Local", valor: (l) => l.nome_local, largura: 36 },
+          { titulo: "Sede", valor: (l) => nomeSede(l.sede_id), largura: 24 },
+          { titulo: "Andar", valor: (l) => l.andar, largura: 12 },
+          { titulo: "Tipo", valor: (l) => rotuloTipo(l.tipo_local), largura: 18 },
+          { titulo: "Metragem (m²)", valor: (l) => (l.metragem > 0 ? l.metragem : null), tipo: "decimal", largura: 14 },
+          { titulo: "Intensidade (×)", valor: (l) => fatorIntensidadeLocal(l, fatorDoTipo), tipo: "decimal", largura: 15 },
+          { titulo: "Intensidade vem de", valor: (l) => (!l.fator_intensidade || l.fator_intensidade <= 0 ? "Tipo do local" : "Cadastro"), largura: 18 },
+          { titulo: "Status", valor: (l) => (l.ativo ? "Ativo" : "Inativo"), largura: 10 },
+          { titulo: "Observações", valor: (l) => l.observacoes, largura: 40 },
+        ],
+      }}
       colunas={[
         {
           key: "nome_local",

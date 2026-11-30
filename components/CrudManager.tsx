@@ -9,7 +9,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import useSWR from "swr";
 import { apiDelete, apiPost, apiPut, ErroApi, fetcher } from "@/lib/clientApi";
-import { DIAS_SEMANA, DIAS_SEMANA_CURTO, parseDiasSemana, serializarDiasSemana } from "@/lib/dateUtils";
+import { agoraHHMM, DIAS_SEMANA, DIAS_SEMANA_CURTO, formatarDataBR, hojeISO, parseDiasSemana, serializarDiasSemana } from "@/lib/dateUtils";
+import { baixarPlanilha, type ColunaPlanilha } from "@/lib/planilha";
 import Carregando from "./Carregando";
 import Modal from "./Modal";
 import { paresCrus, serializarPares } from "@/lib/intervalos";
@@ -519,6 +520,7 @@ export default function CrudManager<T extends Registro>({
   porSede,
   acimaDaTabela,
   ocultos,
+  exportar,
 }: {
   titulo: string;
   subtitulo?: string;
@@ -551,6 +553,8 @@ export default function CrudManager<T extends Registro>({
    * fim — "ver desligados (N)" — para quando precisar. `nome` vai no link.
    */
   ocultos?: { quando: (item: T) => boolean; nome: string };
+  /** Botão "Planilha": baixa em .xlsx exatamente as linhas da tela (sede, busca e ocultos). */
+  exportar?: { nome: string; colunas: ColunaPlanilha<T>[] };
 }) {
   const sessao = useSessao();
   const { data: sedes } = useSWR<Sede[]>(porSede ? "/api/sedes" : null, fetcher);
@@ -643,6 +647,32 @@ export default function CrudManager<T extends Registro>({
       Object.values(item).some((v) => String(v).toLowerCase().includes(q)),
     );
   }, [data, busca, ocultos, verOcultos]);
+
+  const [exportando, setExportando] = useState(false);
+  async function exportarPlanilha() {
+    if (!exportar) return;
+    const sedeVista = sedeAtual || (sessao && sessao.sede_id !== "geral" ? sessao.sede_id : "");
+    const nomeSede = sedeVista ? (sedes?.find((s) => s.id === sedeVista)?.nome_sede ?? "") : "";
+    setExportando(true);
+    try {
+      await baixarPlanilha(`${exportar.nome}-${nomeSede || "todas-as-sedes"}-${hojeISO()}`, {
+        aba: exportar.nome,
+        colunas: exportar.colunas,
+        linhas: itens.map((item) => exportar.colunas.map((c) => c.valor(item))),
+        sobre: [
+          ["Lista", titulo],
+          ["Sede", nomeSede || (porSede ? "Todas as sedes" : "—")],
+          ["Busca", busca.trim() || "—"],
+          ...(ocultos ? ([[`Inclui ${ocultos.nome}`, verOcultos ? "sim" : "não"]] as [string, string][]) : []),
+          ["Linhas", String(itens.length)],
+          ["Gerada em", `${formatarDataBR(hojeISO())} ${agoraHHMM()}`],
+          ["Por", sessao?.nome ?? ""],
+        ],
+      });
+    } finally {
+      setExportando(false);
+    }
+  }
 
   function abrirNovo() {
     // `__novo` marca o formulário de criação para o `mostrarSe` dos campos —
@@ -790,6 +820,17 @@ export default function CrudManager<T extends Registro>({
               width: 200,
             }}
           />
+          {exportar && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void exportarPlanilha()}
+              disabled={exportando || itens.length === 0}
+              title="Baixa em Excel (.xlsx) as linhas que estão na tela"
+            >
+              {exportando ? "Gerando…" : "⬇ Planilha"}
+            </button>
+          )}
 
           {permissao?.criar !== false && (
             <button className="btn btn-primario" data-tour="crud-novo" onClick={abrirNovo}>
