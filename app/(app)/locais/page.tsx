@@ -183,7 +183,7 @@ export default function PaginaLocais() {
             }
             return "Multiplica o tempo de todas as tarefas deste local";
           },
-          dica: "O quanto este ambiente suja e pesa na limpeza. Multiplica o tempo previsto de TODAS as tarefas do local: \"pesado\" faz cada tarefa levar 50% mais tempo que a mesma tarefa num ambiente médio. Deixe em \"Herdar do tipo do local\" na dúvida — banheiro e copa já entram como pesado, área externa como muito leve, o resto como médio. Escolha na mão só quando este ambiente fugir do padrão do tipo dele.",
+          dica: "O quanto este ambiente suja e pesa na limpeza. Multiplica o tempo das tarefas deste local calculadas por m² ou por unidade: \"pesado\" faz cada uma levar 50% mais tempo que num ambiente médio. Tarefa de tempo fixo não muda. Deixe em \"Herdar do tipo do local\" na dúvida — banheiro e copa já entram como pesado, área externa como muito leve, o resto como médio. Escolha na mão só quando este ambiente fugir do padrão do tipo dele.",
         },
         { key: "ativo", rotulo: "Ativo", tipo: "checkbox", padrao: true },
         { key: "observacoes", rotulo: "Observações", tipo: "textarea", inteira: true },

@@ -68,6 +68,19 @@ export async function updateLocal(
         },
       ]);
   }
+  // Desativar com tarefa ativa dentro: a geração do dia pula tarefa de local inativo, e a agenda da
+  // sede inteira sumia sem aviso (Eusébio, 27/11/2026: o "Geral" com 89 tarefas e a rota toda).
+  if (atual.ativo !== false && destino.ativo === false) {
+    const ativas = (await ds.consultar("tarefas", [{ campo: "local_id", op: "==", valor: id }])).filter((t) => t.ativo !== false);
+    if (ativas.length > 0)
+      throw new ErroValidacao([
+        {
+          nivel: "erro",
+          codigo: "LOCAL_COM_TAREFAS_ATIVAS",
+          mensagem: `Este local tem ${ativas.length} tarefa(s) ativa(s): elas sairiam da agenda. Mova as tarefas para outro local (ou desative-as) antes de desativar o local.`,
+        },
+      ]);
+  }
   return ds.atualizar("locais", id, {
     ...mudancas,
     atualizado_por: autor,

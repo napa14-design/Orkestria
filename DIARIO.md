@@ -7,6 +7,34 @@
 
 ---
 
+## 2026-11-30 — Revisão de Locais e Tarefas, e local com tarefa ativa não se desativa
+
+**Trava.** Desativar um local que ainda tem tarefa ativa é recusado (`LOCAL_COM_TAREFAS_ATIVAS`), com a
+mensagem para mover ou desativar as tarefas antes. Em 27/11 uma sede desativou o local "Geral" com 89
+tarefas e a rota padrão inteira dentro: como a geração do dia pula tarefa de local inativo, a agenda saiu
+vazia por dias, sem aviso. (O local continua inativo, por decisão do dono.)
+
+**Texto corrigido.** A ajuda da intensidade em Locais dizia que ela multiplica TODAS as tarefas do local;
+o cálculo só a aplica nas tarefas por m² ou por unidade (`multiplicadorTempo`). Tempo fixo não muda.
+
+**Diagnóstico e padronização em produção** (só cadastro; nenhum tempo previsto mudou), autorizada pelo
+dono, por script com ensaio, cópia de segurança e conferência (582 de 582 registros):
+- nome de local e tarefa: espaço sobrando e "Wc"/"wc" → "WC" (68 locais, 12 tarefas);
+- andar escrito de jeitos diferentes na mesma sede → a forma mais usada (88 locais);
+- tipo "Outros"/"Área comum" cujo nome é claramente de um tipo → esse tipo (180 locais; banheiro, copa,
+  corredor, escada, recepção, área externa…). Muda a prioridade padrão e os EPIs do tipo, não o tempo;
+- local repetido na mesma sede, sem tarefa nem agenda → inativado (6); tarefa repetida no mesmo local,
+  fora da rota e da agenda → inativada (3);
+- tarefa sem categoria com nome claro → módulo do programa (254). Apoio a professor/aluno e nome com
+  mais de um assunto ficaram sem categoria, para a sede decidir.
+
+Fica para as sedes: metragem (956 locais sem), 12 locais repetidos com tarefas nos dois, 200 críticas com
+horário a definir, locais com vários ambientes, 145 tarefas sem categoria e as tarefas que ninguém usa.
+
+Arquivos: `services/locaisService.ts`, `app/(app)/locais/page.tsx`, `testes/local-desativar.test.ts`.
+
+---
+
 ## 2026-11-30 — Ordenar e filtrar as listas de cadastro
 
 Pedido da operação: "locais por ordem alfabética, ou só os banheiros".
