@@ -10,10 +10,11 @@ const P: Planilha = {
     { titulo: "Metragem (m²)", tipo: "decimal" },
     { titulo: "Andar" },
     { titulo: "Tempo (min)", tipo: "inteiro" },
+    { titulo: "Dia", tipo: "data" },
   ],
   linhas: [
-    ["Sala 1", 11.34, "0012", 30],
-    ["=HYPERLINK(\"http://x\")", null, "", undefined],
+    ["Sala 1", 11.34, "0012", 30, "2026-11-30"],
+    ["=HYPERLINK(\"http://x\")", null, "", undefined, "sem data"],
     ["+SOMA(1)", 0, "@x", 1500],
   ],
   sobre: [["Sede", "Eusébio"], ["Linhas", "3"]],
@@ -31,7 +32,7 @@ describe("montarPlanilha", () => {
     const wb = await relida();
     const ws = wb.worksheets[0];
     expect(ws.name).toBe("Locais teste x"); // o Excel não aceita : / [ ] na aba
-    expect(ws.getRow(1).values).toEqual([undefined, "Local", "Metragem (m²)", "Andar", "Tempo (min)"]);
+    expect(ws.getRow(1).values).toEqual([undefined, "Local", "Metragem (m²)", "Andar", "Tempo (min)", "Dia"]);
     expect(ws.views[0]).toMatchObject({ state: "frozen", ySplit: 1 });
     expect(ws.autoFilter).toBeTruthy();
     expect(ws.getColumn(1).width).toBe(30);
@@ -42,6 +43,11 @@ describe("montarPlanilha", () => {
     expect(ws.getCell("C2").value).toBe("0012"); // texto continua texto
     expect(ws.getCell("B3").value).toBeNull();
     expect(ws.getCell("B4").value).toBe(0);
+    // Data do Excel, no mesmo dia em qualquer fuso; o que não é data continua texto.
+    expect((ws.getCell("E2").value as Date).toISOString().slice(0, 10)).toBe("2026-11-30");
+    expect(ws.getCell("E2").numFmt).toBe("dd/mm/yyyy");
+    expect((ws.getCell("E2").value as Date).getUTCHours()).toBe(0); // dia exato, sem hora
+    expect(ws.getCell("E3").value).toBe("sem data");
   });
 
   it("o que parece fórmula entra como texto, nunca como fórmula", async () => {

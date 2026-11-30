@@ -7,6 +7,19 @@
 
 ---
 
+## 2026-11-30 — Planilha no lugar do CSV, e em mais três cadastros
+
+- **Painel, Acompanhamento e Produtividade** trocam o "Exportar CSV" pelo mesmo "⬇ Planilha" (.xlsx):
+  data como data do Excel, minutos e desvio como número, e a aba "Sobre" com período e sede. Mesmas
+  colunas de antes. `lib/csv.ts` saiu (ninguém mais usa).
+- **Sedes, Categorias e Tipos de local** ganham o botão (cadastros sem dado pessoal).
+- Funcionários e Ausências ficaram de fora de propósito: dado pessoal e, nas ausências, de saúde.
+
+Arquivos: `lib/planilha.ts` (tipo "data"), `components/CrudManager.tsx`, `app/(app)/dashboard`,
+`acompanhamento`, `produtividade`, `sedes`, `categorias`, `tipos-local`, `testes/planilha.test.ts`.
+
+---
+
 ## 2026-11-30 — Baixar Locais e Tarefas em planilha
 
 Pedido da operação: botão "⬇ Planilha" em Estrutura › Locais e Estrutura › Tarefas. Baixa um .xlsx

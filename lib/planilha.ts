@@ -8,7 +8,7 @@
  */
 import type ExcelJS from "exceljs";
 
-export type TipoColuna = "texto" | "inteiro" | "decimal";
+export type TipoColuna = "texto" | "inteiro" | "decimal" | "data";
 
 export interface ColunaPlanilha<T> {
   titulo: string;
@@ -27,7 +27,7 @@ export interface Planilha {
   sobre: [string, string][];
 }
 
-const FORMATO: Record<TipoColuna, string | undefined> = { texto: "@", inteiro: "#,##0", decimal: "#,##0.00" };
+const FORMATO: Record<TipoColuna, string | undefined> = { texto: "@", inteiro: "#,##0", decimal: "#,##0.00", data: "dd/mm/yyyy" };
 
 /** Monta o arquivo sem baixar: a mesma função serve ao navegador e ao teste. */
 export function montarPlanilha(Excel: typeof ExcelJS, p: Planilha): ExcelJS.Workbook {
@@ -53,6 +53,9 @@ export function montarPlanilha(Excel: typeof ExcelJS, p: Planilha): ExcelJS.Work
       p.colunas.map((c, i) => {
         const v = linha[i];
         if (v === null || v === undefined || v === "") return null;
+        // "AAAA-MM-DD" vira data do Excel (ordena e filtra por mês). O exceljs conta em UTC: meia-noite UTC
+        // é o dia exato, sem fração de hora que atrapalharia o filtro "igual a".
+        if (c.tipo === "data") return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T00:00:00Z`) : String(v);
         // Número só em coluna numérica; em coluna de texto, "0012" continua "0012".
         return c.tipo && c.tipo !== "texto" && typeof v === "number" && Number.isFinite(v) ? v : String(v);
       }),

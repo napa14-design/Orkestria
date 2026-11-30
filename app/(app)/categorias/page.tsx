@@ -93,6 +93,14 @@ export default function PaginaCategorias() {
           },
           { key: "ativo", rotulo: "Ativa", tipo: "checkbox", padrao: true },
         ]}
+        exportar={{
+          nome: "Categorias",
+          colunas: [
+            { titulo: "Categoria", valor: (c) => c.nome, largura: 28 },
+            { titulo: "Descrição", valor: (c) => c.descricao ?? "", largura: 50 },
+            { titulo: "Status", valor: (c) => (c.ativo ? "Ativa" : "Inativa"), largura: 9 },
+          ],
+        }}
         colunas={[
           {
             key: "nome",

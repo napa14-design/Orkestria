@@ -655,7 +655,7 @@ export default function CrudManager<T extends Registro>({
     const nomeSede = sedeVista ? (sedes?.find((s) => s.id === sedeVista)?.nome_sede ?? "") : "";
     setExportando(true);
     try {
-      await baixarPlanilha(`${exportar.nome}-${nomeSede || "todas-as-sedes"}-${hojeISO()}`, {
+      await baixarPlanilha(`${exportar.nome}${porSede ? `-${nomeSede || "todas-as-sedes"}` : ""}-${hojeISO()}`, {
         aba: exportar.nome,
         colunas: exportar.colunas,
         linhas: itens.map((item) => exportar.colunas.map((c) => c.valor(item))),

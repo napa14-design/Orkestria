@@ -16,10 +16,10 @@ import {
   PARAMETROS_PADRAO,
 } from "@/lib/calculations";
 import { fetcher } from "@/lib/clientApi";
-import { baixarCSV } from "@/lib/csv";
+import { baixarPlanilha } from "@/lib/planilha";
 import { useSessao } from "@/components/SessaoContexto";
 import { sedesPermitidas } from "@/lib/permissions";
-import { MAX_DIAS_PERIODO, MAX_DIAS_SEM_SEDE, diasDoPeriodo, formatarDuracao, hojeISO, somarDias } from "@/lib/dateUtils";
+import { MAX_DIAS_PERIODO, MAX_DIAS_SEM_SEDE, diasDoPeriodo, formatarDataBR, formatarDuracao, hojeISO, somarDias } from "@/lib/dateUtils";
 import type {
   ExecucaoRealizada,
   Funcionario,
@@ -118,18 +118,32 @@ export default function PaginaProdutividade() {
   const nomeSede = (id: string) => sedes?.find((s) => s.id === id)?.nome_sede ?? id;
 
   function exportar() {
-    baixarCSV(
-      `produtividade_${de}_a_${ate}`,
-      ["Funcionário", "Sede", "Serviços realizados", "Tempo realizado (min)", "Execuções comparáveis", "Aderência (%)"],
-      linhas.map((l) => [
+    void baixarPlanilha(`produtividade-${de}-a-${ate}`, {
+      aba: "Produtividade",
+      colunas: [
+        { titulo: "Funcionário", largura: 22 },
+        { titulo: "Sede", largura: 24 },
+        { titulo: "Serviços realizados", tipo: "inteiro", largura: 18 },
+        { titulo: "Tempo realizado (min)", tipo: "inteiro", largura: 20 },
+        { titulo: "Execuções comparáveis", tipo: "inteiro", largura: 21 },
+        { titulo: "Aderência (%)", tipo: "inteiro", largura: 13 },
+      ],
+      sobre: [
+        ["Lista", "Produtividade"],
+        ["Período", `${formatarDataBR(de)} a ${formatarDataBR(ate)}`],
+        ["Sede", sedeFiltro ? nomeSede(sedeFiltro) : "Todas as sedes"],
+        ["Linhas", String(linhas.length)],
+        ["Gerada em", new Date().toLocaleString("pt-BR", { timeZone: "America/Fortaleza" })],
+      ],
+      linhas: linhas.map((l) => [
         l.funcionario.nome,
         nomeSede(l.funcionario.sede_id),
         l.realizadas,
         l.tempoReal,
         l.comDesvio,
-        l.aderencia == null ? "" : l.aderencia.toFixed(0),
+        l.aderencia == null ? null : Math.round(l.aderencia),
       ]),
-    );
+    });
   }
 
   return (
@@ -153,7 +167,7 @@ export default function PaginaProdutividade() {
                 <option key={s.id} value={s.id}>{s.nome_sede}</option>
               ))}
             </select></label>
-          <button className="btn" onClick={exportar} disabled={carregando || !periodoOk}>⭳ CSV</button>
+          <button className="btn" onClick={exportar} disabled={carregando || !periodoOk}>⬇ Planilha</button>
         </div>
       </div>
 

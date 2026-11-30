@@ -27,7 +27,7 @@ import {
   semAusentes,
 } from "@/lib/calculations";
 import { fetcher } from "@/lib/clientApi";
-import { baixarCSV } from "@/lib/csv";
+import { baixarPlanilha } from "@/lib/planilha";
 import { useSessao } from "@/components/SessaoContexto";
 import { sedesPermitidas } from "@/lib/permissions";
 import { MAX_DIAS_PERIODO, MAX_DIAS_SEM_SEDE, diasDoPeriodo, formatarDataBR, formatarDuracao, hojeISO } from "@/lib/dateUtils";
@@ -337,17 +337,36 @@ export default function PaginaDashboard() {
   const nomeFuncionario = (id: string) =>
     (funcionarios ?? []).find((f) => f.id === id)?.nome ?? "?";
 
-  function exportarCSV() {
+  function exportarPlanilha() {
     const execPorRotina = new Map((execucoes ?? []).map((e) => [e.rotina_id, e]));
-    baixarCSV(
-      `rotinas_${de}_a_${ate}`,
-      ["Data", "Sede", "Funcionário", "Tarefa", "Início", "Fim", "Previsto (min)", "Real (min)", "Desvio %", "Status", "Justificativa"],
-      (rotinas ?? []).map((r) => {
+    void baixarPlanilha(`rotinas-${de}-a-${ate}`, {
+      aba: "Rotinas",
+      colunas: [
+        { titulo: "Data", tipo: "data", largura: 11 },
+        { titulo: "Sede", largura: 24 },
+        { titulo: "Funcionário", largura: 20 },
+        { titulo: "Tarefa", largura: 40 },
+        { titulo: "Início", largura: 8 },
+        { titulo: "Fim", largura: 8 },
+        { titulo: "Previsto (min)", tipo: "inteiro", largura: 13 },
+        { titulo: "Real (min)", tipo: "inteiro", largura: 11 },
+        { titulo: "Desvio %", tipo: "decimal", largura: 10 },
+        { titulo: "Status", largura: 14 },
+        { titulo: "Justificativa", largura: 40 },
+      ],
+      sobre: [
+        ["Lista", "Rotinas do período"],
+        ["Período", `${formatarDataBR(de)} a ${formatarDataBR(ate)}`],
+        ["Sede", sedeRotulo],
+        ["Linhas", String((rotinas ?? []).length)],
+        ["Gerada em", new Date().toLocaleString("pt-BR", { timeZone: "America/Fortaleza" })],
+      ],
+      linhas: (rotinas ?? []).map((r) => {
         const exec = execPorRotina.get(r.id);
         const desvio =
           exec && exec.tempo_real_min > 0
-            ? desvioPercentual(exec.tempo_real_min, r.tempo_previsto_min).toFixed(1)
-            : "";
+            ? Math.round(desvioPercentual(exec.tempo_real_min, r.tempo_previsto_min) * 10) / 10
+            : null;
         return [
           r.data,
           nomeSede(r.sede_id),
@@ -362,7 +381,7 @@ export default function PaginaDashboard() {
           exec?.justificativa ?? "",
         ];
       }),
-    );
+    });
   }
 
   // Tempo e tipo em campos separados ("dessas Xh, Yh..."): o tipo é subconjunto do tempo
@@ -449,8 +468,8 @@ export default function PaginaDashboard() {
         >
           🖨 Imprimir / PDF
         </button>
-        <button className="btn" onClick={exportarCSV} disabled={!periodoOk || (rotinas ?? []).length === 0}>
-          ⬇ Exportar CSV
+        <button className="btn" onClick={exportarPlanilha} disabled={!periodoOk || (rotinas ?? []).length === 0}>
+          ⬇ Planilha
         </button>
         <label className="campo">
           <span className="rotulo">De</span>

@@ -47,6 +47,18 @@ export default function PaginaSedes() {
         },
         { key: "ativo", rotulo: "Ativa", tipo: "checkbox", padrao: true },
       ]}
+      exportar={{
+        nome: "Sedes",
+        colunas: [
+          { titulo: "Código", valor: (s) => s.codigo ?? "", largura: 9 },
+          { titulo: "Sede", valor: (s) => s.nome_sede, largura: 30 },
+          { titulo: "Cidade", valor: (s) => s.cidade, largura: 16 },
+          { titulo: "Endereço", valor: (s) => s.endereco, largura: 40 },
+          { titulo: "Tipo", valor: (s) => (s.tipo_sede ? (TIPOS_SEDE.find((t) => t.valor === s.tipo_sede)?.rotulo ?? s.tipo_sede) : ""), largura: 20 },
+          { titulo: "Grupo", valor: (s) => s.grupo ?? "", largura: 16 },
+          { titulo: "Status", valor: (s) => (s.ativo ? "Ativa" : "Inativa"), largura: 9 },
+        ],
+      }}
       colunas={[
         {
           key: "nome_sede",

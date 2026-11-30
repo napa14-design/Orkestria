@@ -28,7 +28,7 @@ import {
 import { listaDoSupervisor } from "@/lib/agenda";
 import { blocosNoEmprestimo } from "@/lib/emprestimo";
 import { apiPost, ErroApi, fetcher } from "@/lib/clientApi";
-import { baixarCSV } from "@/lib/csv";
+import { baixarPlanilha } from "@/lib/planilha";
 import {
   agoraHHMM,
   formatarDataBR,
@@ -617,16 +617,36 @@ export default function PaginaAcompanhamento() {
       setForm((f) => ({ ...f, tempo_real_min: fim - ini }));
   }
 
-  function exportarCSV() {
-    baixarCSV(
-      `acompanhamento_${data}`,
-      ["Data", "Funcionário", "Tarefa", "Local", "Início plan.", "Fim plan.", "Previsto (min)", "Real (min)", "Desvio %", "Status", "Justificativa"],
-      linhas.map((r) => {
+  function exportarPlanilha() {
+    const nomeDaSede = sedes?.find((s) => s.id === sedeId)?.nome_sede ?? "";
+    void baixarPlanilha(`acompanhamento-${nomeDaSede}-${data}`, {
+      aba: "Acompanhamento",
+      colunas: [
+        { titulo: "Data", tipo: "data", largura: 11 },
+        { titulo: "Funcionário", largura: 20 },
+        { titulo: "Tarefa", largura: 40 },
+        { titulo: "Local", largura: 26 },
+        { titulo: "Início plan.", largura: 11 },
+        { titulo: "Fim plan.", largura: 10 },
+        { titulo: "Previsto (min)", tipo: "inteiro", largura: 13 },
+        { titulo: "Real (min)", tipo: "inteiro", largura: 11 },
+        { titulo: "Desvio %", tipo: "decimal", largura: 10 },
+        { titulo: "Status", largura: 16 },
+        { titulo: "Justificativa", largura: 40 },
+      ],
+      sobre: [
+        ["Lista", "Acompanhamento do dia"],
+        ["Dia", formatarDataBR(data)],
+        ["Sede", nomeDaSede],
+        ["Linhas", String(linhas.length)],
+        ["Gerada em", new Date().toLocaleString("pt-BR", { timeZone: "America/Fortaleza" })],
+      ],
+      linhas: linhas.map((r) => {
         const exec = execucaoPorRotina.get(r.id);
         const desvio =
           exec && exec.tempo_real_min > 0
-            ? desvioPercentual(exec.tempo_real_min, r.tempo_previsto_min).toFixed(1)
-            : "";
+            ? Math.round(desvioPercentual(exec.tempo_real_min, r.tempo_previsto_min) * 10) / 10
+            : null;
         return [
           r.data,
           funcPorId.get(r.funcionario_id)?.nome ?? "",
@@ -641,7 +661,7 @@ export default function PaginaAcompanhamento() {
           exec?.justificativa ?? "",
         ];
       }),
-    );
+    });
   }
 
   const statusCritico = ["nao_realizada", "remanejada", "cancelada"].includes(
@@ -735,8 +755,8 @@ export default function PaginaAcompanhamento() {
           <span className="selo selo-laranja">{pendentes} {ehSupervisor ? "sem marcação" : "sem registro"}</span>
         )}
         {!ehSupervisor && (
-          <button className="btn" onClick={exportarCSV} disabled={linhas.length === 0}>
-            ⬇ Exportar CSV
+          <button className="btn" onClick={exportarPlanilha} disabled={linhas.length === 0}>
+            ⬇ Planilha
           </button>
         )}
         {/* A atividade adicional (Consulta 6): só quem lança eventual — o supervisor de chão não lança. */}

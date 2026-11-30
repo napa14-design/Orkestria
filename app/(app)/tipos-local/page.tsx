@@ -86,6 +86,16 @@ export default function PaginaTiposLocal() {
           dica: "Inativo some da lista de escolha no cadastro de Locais, mas os locais que já usam continuam funcionando. É o caminho para aposentar um tipo sem quebrar o que existe.",
         },
       ]}
+      exportar={{
+        nome: "Tipos de local",
+        colunas: [
+          { titulo: "Nome", valor: (t) => t.nome, largura: 24 },
+          { titulo: "Intensidade (×)", valor: (t) => (Number(t.fator_intensidade) > 0 ? Number(t.fator_intensidade) : 1), tipo: "decimal", largura: 15 },
+          { titulo: "EPIs padrão", valor: (t) => (t.epis_padrao ?? "").split(",").filter(Boolean).map((id) => epis.find((r) => r.id === id)?.nome ?? "").filter(Boolean).join(", "), largura: 36 },
+          { titulo: "Descrição", valor: (t) => t.descricao ?? "", largura: 44 },
+          { titulo: "Status", valor: (t) => (t.ativo ? "Ativo" : "Inativo"), largura: 9 },
+        ],
+      }}
       colunas={[
         { key: "nome", rotulo: "Nome" },
         {
