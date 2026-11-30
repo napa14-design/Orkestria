@@ -188,6 +188,13 @@ export default function PaginaLocais() {
         { key: "ativo", rotulo: "Ativo", tipo: "checkbox", padrao: true },
         { key: "observacoes", rotulo: "Observações", tipo: "textarea", inteira: true },
       ]}
+      ordemInicial="nome_local"
+      filtros={[
+        { rotulo: "Tipo", valor: (l) => rotuloTipo(l.tipo_local) },
+        { rotulo: "Andar", valor: (l) => l.andar?.trim() ?? "" },
+        { rotulo: "Metragem", valor: (l) => (l.metragem > 0 ? "Com metragem" : "Sem metragem") },
+        { rotulo: "Status", valor: (l) => (l.ativo ? "Ativo" : "Inativo") },
+      ]}
       exportar={{
         nome: "Locais",
         colunas: [
@@ -213,11 +220,12 @@ export default function PaginaLocais() {
             </span>
           ),
         },
-        { key: "andar", rotulo: "Andar" },
+        { key: "andar", rotulo: "Andar", ordenar: (l) => l.andar?.trim() ?? "" },
         {
           key: "tipo_local",
           rotulo: "Tipo",
           render: (l) => rotuloTipo(l.tipo_local),
+          ordenar: (l) => rotuloTipo(l.tipo_local),
         },
         {
           key: "metragem",
@@ -232,6 +240,7 @@ export default function PaginaLocais() {
         {
           key: "fator_intensidade",
           rotulo: "Intensidade",
+          ordenar: (l) => fatorIntensidadeLocal(l, fatorDoTipo),
           // Mostra o fator EFETIVO (o digitado ou, em branco, o padrão do tipo).
           render: (l) => {
             const f = fatorIntensidadeLocal(l, fatorDoTipo);

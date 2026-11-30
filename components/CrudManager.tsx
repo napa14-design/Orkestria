@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import useSWR from "swr";
 import { apiDelete, apiPost, apiPut, ErroApi, fetcher } from "@/lib/clientApi";
 import { agoraHHMM, DIAS_SEMANA, DIAS_SEMANA_CURTO, formatarDataBR, hojeISO, parseDiasSemana, serializarDiasSemana } from "@/lib/dateUtils";
+import { filtrarEOrdenar, opcoesDoFiltro, type ValorOrdem } from "@/lib/listaCrud";
 import { baixarPlanilha, type ColunaPlanilha } from "@/lib/planilha";
 import Carregando from "./Carregando";
 import Modal from "./Modal";
@@ -123,6 +124,18 @@ export interface ColunaTabela<T> {
   key: string;
   rotulo: string;
   render?: (item: T) => React.ReactNode;
+  /**
+   * Por onde a coluna ordena quando se clica no título. Sem isto, pelo valor cru de `key`
+   * (texto, número ou sim/não) — menos quando `key` é um id (`sede_id`…): aí ordenaria pelo
+   * código, não pelo nome da tela, então a coluna só ordena se declarar. `false` = não ordena.
+   */
+  ordenar?: ((item: T) => ValorOrdem) | false;
+}
+
+/** Um filtro da lista: as opções são os valores que existem nela. */
+export interface FiltroLista<T> {
+  rotulo: string;
+  valor: (item: T) => string;
 }
 
 type Registro = { id: string };
@@ -521,6 +534,8 @@ export default function CrudManager<T extends Registro>({
   acimaDaTabela,
   ocultos,
   exportar,
+  filtros,
+  ordemInicial,
 }: {
   titulo: string;
   subtitulo?: string;
@@ -555,6 +570,10 @@ export default function CrudManager<T extends Registro>({
   ocultos?: { quando: (item: T) => boolean; nome: string };
   /** Botão "Planilha": baixa em .xlsx exatamente as linhas da tela (sede, busca e ocultos). */
   exportar?: { nome: string; colunas: ColunaPlanilha<T>[] };
+  /** Selects acima da tabela ("Tipo: Banheiro"). Valem também para a planilha. */
+  filtros?: FiltroLista<T>[];
+  /** Coluna (`key`) pela qual a lista abre ordenada, de A a Z. */
+  ordemInicial?: string;
 }) {
   const sessao = useSessao();
   const { data: sedes } = useSWR<Sede[]>(porSede ? "/api/sedes" : null, fetcher);
@@ -638,15 +657,40 @@ export default function CrudManager<T extends Registro>({
 
   const [verOcultos, setVerOcultos] = useState(false);
   const qtdOcultos = useMemo(() => (ocultos && data ? data.filter(ocultos.quando).length : 0), [data, ocultos]);
+  const [ordem, setOrdem] = useState<{ key: string; decrescente: boolean } | null>(
+    ordemInicial ? { key: ordemInicial, decrescente: false } : null,
+  );
+  const [escolhidos, setEscolhidos] = useState<Record<string, string>>({});
+  const comOcultos = useMemo(
+    () => (!data ? [] : ocultos && !verOcultos ? data.filter((item) => !ocultos.quando(item)) : data),
+    [data, ocultos, verOcultos],
+  );
+  /** Como ordenar pela coluna: o `ordenar` dela, ou o valor cru se for texto, número ou sim/não. */
+  const valorDeOrdem = (c: ColunaTabela<T>) =>
+    c.ordenar === false || (!c.ordenar && /_id$/.test(c.key))
+      ? null
+      : (c.ordenar ??
+        ((item: T) => {
+          const v = valorDe(item, c.key);
+          return typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? v : null;
+        }));
   const itens = useMemo(() => {
-    if (!data) return [];
-    const base = ocultos && !verOcultos ? data.filter((item) => !ocultos.quando(item)) : data;
     const q = busca.trim().toLowerCase();
-    if (!q) return base;
-    return base.filter((item) =>
-      Object.values(item).some((v) => String(v).toLowerCase().includes(q)),
+    const buscados = q
+      ? comOcultos.filter((item) => Object.values(item).some((v) => String(v).toLowerCase().includes(q)))
+      : comOcultos;
+    const coluna = ordem ? colunas.find((c) => c.key === ordem.key) : undefined;
+    const valor = coluna ? valorDeOrdem(coluna) : null;
+    return filtrarEOrdenar(
+      buscados,
+      (filtros ?? []).map((f) => ({ valor: f.valor, escolhido: escolhidos[f.rotulo] ?? "" })),
+      valor ? { valor, decrescente: ordem!.decrescente } : undefined,
     );
-  }, [data, busca, ocultos, verOcultos]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `colunas` e `filtros` são recriados a cada render
+  }, [comOcultos, busca, ordem, escolhidos]);
+  const filtrando = Object.values(escolhidos).some(Boolean);
+  const clicarTitulo = (key: string) =>
+    setOrdem((o) => (o?.key === key ? { key, decrescente: !o.decrescente } : { key, decrescente: false }));
 
   const [exportando, setExportando] = useState(false);
   async function exportarPlanilha() {
@@ -663,6 +707,8 @@ export default function CrudManager<T extends Registro>({
           ["Lista", titulo],
           ["Sede", nomeSede || (porSede ? "Todas as sedes" : "—")],
           ["Busca", busca.trim() || "—"],
+          ...(filtros ?? []).filter((f) => escolhidos[f.rotulo]).map((f) => [f.rotulo, escolhidos[f.rotulo]] as [string, string]),
+          ...(ordem ? ([["Ordem", `${colunas.find((c) => c.key === ordem.key)?.rotulo ?? ordem.key} (${ordem.decrescente ? "Z→A" : "A→Z"})`]] as [string, string][]) : []),
           ...(ocultos ? ([[`Inclui ${ocultos.nome}`, verOcultos ? "sim" : "não"]] as [string, string][]) : []),
           ["Linhas", String(itens.length)],
           ["Gerada em", `${formatarDataBR(hojeISO())} ${agoraHHMM()}`],
@@ -842,13 +888,56 @@ export default function CrudManager<T extends Registro>({
 
       {acimaDaTabela?.(sedeAtual || (sessao && sessao.sede_id !== "geral" ? sessao.sede_id : ""))}
 
+      {filtros && filtros.length > 0 && (
+        <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
+          <span className="rotulo">Filtrar</span>
+          {filtros.map((f) => (
+            <label key={f.rotulo} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+              {f.rotulo}
+              <select
+                value={escolhidos[f.rotulo] ?? ""}
+                onChange={(e) => setEscolhidos((x) => ({ ...x, [f.rotulo]: e.target.value }))}
+                style={{ padding: "5px 8px", border: "1.5px solid var(--tinta)", borderRadius: 4, background: "var(--cartao)", maxWidth: 200 }}
+              >
+                <option value="">Todos</option>
+                {opcoesDoFiltro(comOcultos, f.valor).map((v) => (
+                  <option key={v} value={v}>{v}</option>
+                ))}
+              </select>
+            </label>
+          ))}
+          {filtrando && (
+            <button type="button" className="btn btn-mini btn-fantasma" onClick={() => setEscolhidos({})}>
+              limpar filtros
+            </button>
+          )}
+          <span style={{ fontSize: 12.5, color: "var(--tinta-3)" }}>{itens.length} na lista</span>
+        </div>
+      )}
+
       <div className="painel" style={{ overflow: "auto" }}>
         <table className="tabela">
           <thead>
             <tr>
-              {colunas.map((c) => (
-                <th key={c.key}>{c.rotulo}</th>
-              ))}
+              {colunas.map((c) => {
+                const ativa = ordem?.key === c.key;
+                if (!valorDeOrdem(c)) return <th key={c.key}>{c.rotulo}</th>;
+                return (
+                  <th key={c.key} aria-sort={ativa ? (ordem!.decrescente ? "descending" : "ascending") : undefined}>
+                    <button
+                      type="button"
+                      onClick={() => clicarTitulo(c.key)}
+                      title={`Ordenar por ${c.rotulo}`}
+                      style={{ all: "unset", cursor: "pointer", display: "inline-flex", gap: 4, alignItems: "center" }}
+                    >
+                      {c.rotulo}
+                      <span aria-hidden style={{ opacity: ativa ? 1 : 0.3, fontSize: "0.85em" }}>
+                        {ativa && ordem!.decrescente ? "▼" : "▲"}
+                      </span>
+                    </button>
+                  </th>
+                );
+              })}
               <th style={{ width: 110, textAlign: "right" }}>Ações</th>
             </tr>
           </thead>
@@ -864,7 +953,13 @@ export default function CrudManager<T extends Registro>({
               <tr>
                 <td colSpan={colunas.length + 1} style={{ textAlign: "center", padding: "40px 16px", color: "var(--tinta-3)" }}>
                   {data && data.length > 0 ? (
-                    busca.trim() ? <>Nada encontrado para “{busca}”.</> : <>Só há {ocultos?.nome ?? "itens ocultos"} aqui.</>
+                    busca.trim() ? (
+                      <>Nada encontrado para “{busca}”.</>
+                    ) : filtrando ? (
+                      <>Nada com esses filtros.</>
+                    ) : (
+                      <>Só há {ocultos?.nome ?? "itens ocultos"} aqui.</>
+                    )
                   ) : (
                     <div style={{ display: "grid", gap: 10, justifyItems: "center" }}>
                       <div style={{ fontSize: 26 }}>📋</div>

@@ -7,6 +7,23 @@
 
 ---
 
+## 2026-11-30 — Ordenar e filtrar as listas de cadastro
+
+Pedido da operação: "locais por ordem alfabética, ou só os banheiros".
+
+- **Todas as listas de cadastro** (`CrudManager`): clicar no título da coluna ordena (A→Z, de novo
+  Z→A), com ordem natural ("Sala 2" antes de "Sala 10"), sem diferença de acento ou caixa, vazio no
+  fim. Coluna que guarda um id (`sede_id`…) só ordena se a tela disser por qual nome (`ordenar`).
+- **Locais** abre em ordem alfabética e ganha filtros: Tipo, Andar, Metragem (com/sem) e Status, com a
+  contagem "N na lista" e "limpar filtros". **Tarefas** ordena por local, categoria, tempo previsto e
+  m²/hora.
+- A planilha baixada segue a mesma ordem e filtros, e a aba "Sobre" os registra.
+
+Arquivos: `lib/listaCrud.ts`, `components/CrudManager.tsx`, `app/(app)/locais/page.tsx`,
+`app/(app)/tarefas/page.tsx`, `app/(app)/tipos-local/page.tsx`, `testes/lista-crud.test.ts`.
+
+---
+
 ## 2026-11-30 — Planilha no lugar do CSV, e em mais três cadastros
 
 - **Painel, Acompanhamento e Produtividade** trocam o "Exportar CSV" pelo mesmo "⬇ Planilha" (.xlsx):

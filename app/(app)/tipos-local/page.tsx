@@ -114,6 +114,7 @@ export default function PaginaTiposLocal() {
         {
           key: "epis_padrao",
           rotulo: "EPIs padrão",
+          ordenar: false,
           render: (t) =>
             (t.epis_padrao ?? "").split(",").filter(Boolean).map((id) => epis.find((r) => r.id === id)?.nome ?? "—").join(", ") || "—",
         },

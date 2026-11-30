@@ -455,6 +455,7 @@ export default function PaginaTarefas() {
         {
           key: "local_id",
           rotulo: "Local / Sede",
+          ordenar: (t) => localPorId(t.local_id)?.nome_local ?? "",
           render: (t) => {
             const l = localPorId(t.local_id);
             return l ? `${l.nome_local} — ${nomeSede(l.sede_id)}` : t.local_id;
@@ -463,6 +464,7 @@ export default function PaginaTarefas() {
         {
           key: "categoria_id",
           rotulo: "Categoria",
+          ordenar: (t) => categoriaPorId(t.categoria_id)?.nome ?? "",
           render: (t) => {
             const c = categoriaPorId(t.categoria_id);
             if (!c) return <span style={{ color: "var(--tinta-3)", fontSize: 12 }}>—</span>;
@@ -484,6 +486,7 @@ export default function PaginaTarefas() {
         {
           key: "tempo_base_min",
           rotulo: "Tempo previsto",
+          ordenar: (t) => tempoPrevistoMin(t, localPorId(t.local_id), fatorDoTipo),
           render: (t) => (
             <strong className="num">
               {formatarDuracao(tempoPrevistoMin(t, localPorId(t.local_id), fatorDoTipo))}
@@ -493,6 +496,11 @@ export default function PaginaTarefas() {
         {
           key: "produtividade",
           rotulo: "m²/hora",
+          ordenar: (t) => {
+            const l = localPorId(t.local_id);
+            const min = tempoPrevistoMin(t, l, fatorDoTipo);
+            return l?.metragem && min ? l.metragem / (min / 60) : null;
+          },
           /**
            * A produtividade que RESULTA do tempo, não a que foi arbitrada.
            *
@@ -518,6 +526,7 @@ export default function PaginaTarefas() {
         {
           key: "prioridade",
           rotulo: "Prioridade",
+          ordenar: false,
           // A prioridade que a Central de fato usa — a "média" cede ao tipo do local.
           render: (t) => {
             const rotulo = rotuloPrioridade(nivelPrioridade(t, localPorId(t.local_id)));
@@ -541,6 +550,7 @@ export default function PaginaTarefas() {
         {
           key: "restricao_genero",
           rotulo: "Regras",
+          ordenar: false,
           render: (t) => (
             <span style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
               {t.restricao_genero && (
