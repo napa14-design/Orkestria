@@ -1,5 +1,6 @@
 /** Helpers de fetch do lado do cliente (SWR + mutações). */
 import type { AlertaValidacao } from "@/types";
+import { invalidarDepoisDeSalvar } from "./cacheCadastro";
 
 export class ErroApi extends Error {
   status: number;
@@ -37,23 +38,17 @@ async function tratar<T>(res: Response): Promise<T> {
 export const fetcher = async <T = unknown>(url: string): Promise<T> =>
   tratar<T>(await fetch(url));
 
+/** Escrita: depois de dar certo, o cadastro que ela mexeu deixa de valer no cache (lib/cacheCadastro). */
+async function escrever<T>(url: string, init: RequestInit): Promise<T> {
+  const r = await tratar<T>(await fetch(url, init));
+  invalidarDepoisDeSalvar(url);
+  return r;
+}
+
 export const apiPost = async <T = unknown>(url: string, corpo: unknown): Promise<T> =>
-  tratar<T>(
-    await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(corpo),
-    }),
-  );
+  escrever<T>(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
 
 export const apiPut = async <T = unknown>(url: string, corpo: unknown): Promise<T> =>
-  tratar<T>(
-    await fetch(url, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(corpo),
-    }),
-  );
+  escrever<T>(url, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
 
-export const apiDelete = async <T = unknown>(url: string): Promise<T> =>
-  tratar<T>(await fetch(url, { method: "DELETE" }));
+export const apiDelete = async <T = unknown>(url: string): Promise<T> => escrever<T>(url, { method: "DELETE" });

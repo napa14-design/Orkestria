@@ -628,14 +628,11 @@ export async function getCentralDia(
     }
 
     if (rotinasValidas.length === 0 && disponiveis.length > 0) {
-      // Cadastro só entra na Central quando impede concretamente montar hoje.
-      const tarefas = sedeId ? await getTarefas(sedeId) : [];
-      const tarefasUtilizaveis = tarefas.filter(
-        (tarefa) =>
-          tarefa.ativo &&
-          (tarefa.tempo_base_min > 0 || tarefa.regra_calculo === "manual" || tarefa.presenca),
-      );
-      if (sedeId && tarefasUtilizaveis.length === 0) {
+      // Cadastro só entra na Central quando impede concretamente montar hoje. Basta saber se existe UMA
+      // tarefa utilizável: lê as ativas aos poucos em vez da sede inteira (no DT2 eram 572 leituras a cada
+      // abertura da Central, 01/12/2026).
+      const temTarefaUtilizavel = sedeId ? await existeTarefaUtilizavel(sedeId) : false;
+      if (sedeId && !temTarefaUtilizavel) {
         acoes.push({
           id: "sem-tarefas-utilizaveis",
           nivel: "critico",
@@ -647,9 +644,8 @@ export async function getCentralDia(
       } else {
         // "Gerar o dia" só é uma ação de verdade se existir rota padrão. Sem ela, a
         // Central mandava gerar, o supervisor clicava e a geração recusava — um
-        // beco. A leitura extra é paga só neste galho, que é justamente onde ela
-        // decide o que dizer.
-        const temRotaPadrao = sedeId ? (await getRotaPadrao(sedeId)).length > 0 : false;
+        // beco. Basta saber se existe: lê a rota aos poucos, não inteira (633 itens no DT2).
+        const temRotaPadrao = sedeId ? await existeRotaPadrao(sedeId) : false;
         acoes.push(
           temRotaPadrao
             ? {
@@ -1301,4 +1297,44 @@ async function voltarUmPasso(
     observacao: marca.observacao,
     remanejo_auto: marcaQueVolta,
   };
+}
+
+/**
+ * Existe ao menos uma tarefa ativa com tempo utilizável na sede? Lê as ativas em páginas de 25 (a primeira
+ * quase sempre responde) e só cai na sede inteira se a consulta falhar ou se nenhuma das primeiras servir.
+ */
+async function existeTarefaUtilizavel(sedeId: string): Promise<boolean> {
+  // A mesma regra de antes, com `ativo` verdadeiro em qualquer forma (dado antigo pode ter "true").
+  const utilizavel = (t: { ativo?: unknown; tempo_base_min: number; regra_calculo: string; presenca?: boolean }) =>
+    !!t.ativo && (t.tempo_base_min > 0 || t.regra_calculo === "manual" || !!t.presenca);
+  try {
+    const ds = await getDataSource();
+    const amostra = await ds.consultar(
+      "tarefas",
+      [{ campo: "sede_id", op: "==", valor: sedeId }, { campo: "ativo", op: "==", valor: true }],
+      { limite: 25 },
+    );
+    if (amostra.some(utilizavel)) return true;
+    // Sem resposta na amostra (caso raro), confere na sede inteira: a consulta só acha `ativo == true`.
+  } catch (e) {
+    console.warn("[central] amostra de tarefas falhou, lendo a sede inteira", e);
+  }
+  return (await getTarefas(sedeId)).some(utilizavel);
+}
+
+/** A sede tem rota padrão? Lê os itens da sede aos poucos e para no primeiro que é padrão (sem evento). */
+async function existeRotaPadrao(sedeId: string): Promise<boolean> {
+  try {
+    const ds = await getDataSource();
+    const amostra = await ds.consultar(
+      "modelos_rotina",
+      [{ campo: "sede_id", op: "==", valor: sedeId }, { campo: "padrao", op: "==", valor: true }],
+      { limite: 25 },
+    );
+    if (amostra.some((m) => m.padrao === true && !m.evento)) return true;
+    if (amostra.length < 25) return false;
+  } catch (e) {
+    console.warn("[central] amostra da rota falhou, lendo a rota inteira", e);
+  }
+  return (await getRotaPadrao(sedeId)).length > 0;
 }

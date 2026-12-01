@@ -6,10 +6,11 @@
  * cuida do estado de UI (filtros, seleção, modais) e das mutações.
  */
 import { useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { rotinaAguardaConfirmacao } from "@/lib/agenda";
 import { coberturaPorHistorico, jornadaDoDia } from "@/lib/calculations";
+import { aoVoltarNaAgenda, lerComHora } from "@/lib/agendaMudou";
 import { fetcher } from "@/lib/clientApi";
 import { hojeISO, somarDias } from "@/lib/dateUtils";
 import { sedeDaTela } from "@/lib/sedeDaTela";
@@ -48,7 +49,67 @@ const ROTULO_AUSENCIA: Record<string, string> = {
  * gerada que "não apareceu"). Aqui, só nos blocos e no realizado, ela volta a valer ao
  * retomar a aba, no máximo uma vez por minuto: uma sede grande relê ~300 blocos por vez.
  */
+// Visão semanal: relê ao voltar para a aba, no máximo uma vez por minuto. O DIA não usa isto: pergunta
+// antes se mudou (`useReleSeMudou`, 01/12/2026).
 export const AO_VOLTAR = { revalidateOnFocus: true, focusThrottleInterval: 60_000 } as const;
+
+/** O "desde" de cada leitura do dia (hora do servidor pedida antes dela, menos a folga). */
+const desdeDe = new Map<string, string>();
+const relogio = async () => (await fetcher<{ agora: string }>("/api/rotinas/mudou")).agora;
+/** Lê o dia guardando antes a hora do servidor (`lerComHora`); sem relógio, a chave fica sem marca. */
+const fetcherDoDia = async <T,>(url: string): Promise<T> => {
+  const { dado, desde } = await lerComHora(() => fetcher<T>(url), relogio);
+  if (desde) desdeDe.set(url, desde);
+  else desdeDe.delete(url);
+  return dado;
+};
+
+/**
+ * Ao voltar para a aba (no máximo uma vez por minuto), pergunta ao servidor se o dia mudou — umas 4 leituras —
+ * e só relê blocos e realizado se sim, ou se não deu para saber. Antes relia o dia inteiro a cada volta (~270
+ * leituras no Sul 3), mesmo sem nada novo (pedido do dono, 01/12/2026: "só ler se teve alteração").
+ */
+function useReleSeMudou(a: {
+  chaveDia: string | null;
+  chaveRealizado: string | null;
+  sedeId: string;
+  data: string;
+  blocos?: number;
+  realizados?: number;
+  reler: () => void;
+}) {
+  const ultima = useRef(0);
+  const atual = useRef(a);
+  atual.current = a;
+  useEffect(() => {
+    const aoFocar = () => {
+      if (document.visibilityState !== "visible" || Date.now() - ultima.current < 60_000) return;
+      const { chaveDia, chaveRealizado, sedeId, data, blocos, realizados, reler } = atual.current;
+      if (!chaveDia || !chaveRealizado || blocos === undefined || realizados === undefined) return;
+      ultima.current = Date.now();
+      const marcas = [desdeDe.get(chaveDia), desdeDe.get(chaveRealizado)];
+      void aoVoltarNaAgenda({
+        // As duas leituras precisam de marca; vale a mais antiga.
+        desde: marcas.every(Boolean) ? (marcas as string[]).sort()[0] : null,
+        perguntar: (desde) =>
+          fetcher<{ mudou: boolean; agora: string }>(
+            `/api/rotinas/mudou?${new URLSearchParams({ sede: sedeId, data, desde, nr: String(blocos), ne: String(realizados) })}`,
+          ),
+        reler,
+        avancar: (desde) => {
+          desdeDe.set(chaveDia, desde);
+          desdeDe.set(chaveRealizado, desde);
+        },
+      });
+    };
+    window.addEventListener("focus", aoFocar);
+    document.addEventListener("visibilitychange", aoFocar);
+    return () => {
+      window.removeEventListener("focus", aoFocar);
+      document.removeEventListener("visibilitychange", aoFocar);
+    };
+  }, []);
+}
 
 /** Segunda-feira da semana que contém a data. */
 function segundaDaSemana(iso: string): string {
@@ -91,20 +152,26 @@ export function useRotinaData(
   const { data: requisitos } = useSWR<Requisito[]>("/api/requisitos", fetcher);
   const { data: qualificacoes } = useSWR<QualificacaoFuncionario[]>(sedeId ? `/api/qualificacoes?sede=${sedeId}` : null, fetcher);
   const { data: parametros } = useSWR<ParametrosResolvidos>(sedeId ? `/api/parametros?resolvidos=1&sede=${sedeId}` : null, fetcher);
-  const { data: rotinas, mutate: mutateRotinas } = useSWR<RotinaPlanejada[]>(
-    sedeId ? `/api/rotinas?data=${data}&sede=${sedeId}` : null,
-    fetcher,
-    AO_VOLTAR,
-  );
+  const chaveDia = sedeId ? `/api/rotinas?data=${data}&sede=${sedeId}` : null;
+  const { data: rotinas, mutate: mutateRotinas } = useSWR<RotinaPlanejada[]>(chaveDia, fetcherDoDia);
   // O eventual conta na ocupação do mostrador (poucos registros por dia).
   const { data: eventuais, mutate: mutateEventuais } = useSWR<ServicoEventual[]>(sedeId ? `/api/servicos-eventuais?de=${data}&ate=${data}&sede=${sedeId}` : null, fetcher);
   const { data: ausencias } = useSWR<Ausencia[]>(sedeId ? `/api/ausencias?data=${data}&sede=${sedeId}` : null, fetcher);
   // Execuções já lançadas no dia — para destacar o passo "Registrar o realizado".
-  const { data: execucoesDia } = useSWR<{ rotina_id: string }[]>(
-    sedeId ? `/api/execucoes?de=${data}&ate=${data}&sede=${sedeId}` : null,
-    fetcher,
-    AO_VOLTAR,
-  );
+  const chaveRealizado = sedeId ? `/api/execucoes?de=${data}&ate=${data}&sede=${sedeId}` : null;
+  const { data: execucoesDia, mutate: mutateExecucoesDia } = useSWR<{ rotina_id: string }[]>(chaveRealizado, fetcherDoDia);
+  useReleSeMudou({
+    chaveDia,
+    chaveRealizado,
+    sedeId,
+    data,
+    blocos: rotinas?.length,
+    realizados: execucoesDia?.length,
+    reler: () => {
+      void mutateRotinas();
+      void mutateExecucoesDia();
+    },
+  });
   // Modelos da sede — saber se há "rota padrão" (gera o dia em 1 clique).
   const { data: modelos, mutate: mutateModelos } = useSWR<
     { nome_modelo: string; padrao: boolean; evento?: boolean }[]

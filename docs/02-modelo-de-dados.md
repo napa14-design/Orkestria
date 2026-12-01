@@ -458,3 +458,13 @@ Booleanos são gravados como `TRUE`/`FALSE`; datas/horas como texto.
 
 O endpoint `POST /api/setup` (admin) cria as abas e cabeçalhos automaticamente
 — ver [06-setup-google-sheets.md](06-setup-google-sheets.md).
+
+## Coleção de infraestrutura: `medicao_leituras` (01/12/2026)
+
+Não é tabela do `DataSource` (não está no `MapaTabelas`): só o adaptador do Firestore escreve, por
+`lib/medidorLeituras.ts`. Um documento por dia (`AAAA-MM-DD`, fuso de Fortaleza) com `acoes` (por
+`tela__METODO__rota`: `leituras` e `pedidos`) e `tabelas` (leituras por coleção), somados com
+`FieldValue.increment` no máximo uma vez por minuto por instância. Tela, método, rota e id do pedido vêm de
+cabeçalhos que o middleware põe (`x-tela` pelo Referer, só da mesma origem; o resto, do próprio pedido),
+sem id de registro. Fora de requisição (script) conta como `fora-de-requisicao`. Sem pessoa nem sede. As
+Rules negam acesso ao cliente.

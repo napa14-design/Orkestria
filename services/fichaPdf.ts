@@ -9,6 +9,7 @@ import path from "path";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import QRCode from "qrcode";
 import { getDataSource } from "@/lib/datasource";
+import { getAusencias } from "./ausenciasService";
 import { getRotinasPeriodo } from "./rotinasService";
 import { CAPACIDADE_TAREFAS, CARD, cabeNaFicha, fatiarEmPaginas, declaracaoPos, epiTopo, FID_LADO, fidRects, CAIXA_LADO, PAGINA, TAREFA, tarefaY, deltaTarefas, codigoLinha } from "@/lib/fichaGeometria";
 import { formatarDataBR, formatarDuracao, hhmmParaMin } from "@/lib/dateUtils";
@@ -234,7 +235,8 @@ export async function montarEntradas(sedeId: string, datas: string[]): Promise<F
     ds.consultar("tarefas", [{ campo: "sede_id", op: "==", valor: sedeId }]),
     ds.consultar("locais", [{ campo: "sede_id", op: "==", valor: sedeId }]),
     ds.listar("requisitos"),
-    ds.consultar("ausencias", [{ campo: "sede_id", op: "==", valor: sedeId }]),
+    // Só as que alcançam o período (antes: todas as ausências da história da sede).
+    getAusencias({ de: datas[0], ate: datas[datas.length - 1], sedeId }),
   ]);
   const tPorId = new Map(tarefas.map((t) => [t.id, t]));
   const lPorId = new Map(locais.map((l) => [l.id, l]));

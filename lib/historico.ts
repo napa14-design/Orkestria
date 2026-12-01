@@ -57,6 +57,20 @@ function nomeDoRegistro(registro: Record<string, unknown>): string {
   return "";
 }
 
+/**
+ * Bloco e realizado sempre levam `atualizado_em` = a hora DESTA gravação (01/12/2026): a Agenda pergunta "o
+ * dia mudou desde a última leitura?" (`mudouODia`) e só relê se sim. Carimbar aqui, por onde toda escrita
+ * passa, não depende de cada serviço lembrar — algumas não carimbavam (o remanejo que cede uma tarefa, o
+ * desfazer…), e as longas carimbavam com a hora do COMEÇO ("Assume o posto", "Gerar o dia", importação):
+ * gravado depois da pergunta com hora de antes dela, nunca apareceria (auditoria, 01/12/2026). Por isso a
+ * hora que o serviço mandar é sobrescrita. O "como foi lido" (`seAinda`) compara com o que está gravado.
+ */
+const CARIMBADAS: ReadonlySet<NomeTabela> = new Set<NomeTabela>(["rotinas_planejadas", "execucoes_realizadas"]);
+function carimbar<T>(tabela: NomeTabela, dado: T): T {
+  if (!CARIMBADAS.has(tabela)) return dado;
+  return { ...(dado as Record<string, unknown>), atualizado_em: new Date().toISOString() } as T;
+}
+
 export class HistoricoDataSource implements DataSource {
   constructor(private interno: DataSource) {}
 
@@ -83,6 +97,7 @@ export class HistoricoDataSource implements DataSource {
   async criar<K extends NomeTabela>(tabela: K, registro: MapaTabelas[K]): Promise<MapaTabelas[K]> {
     if (TABELAS_SO_DE_INCLUSAO.has(tabela) && (await this.interno.obter(tabela, (registro as { id: string }).id)))
       soInclusao(tabela, "regravar um registro que já existe");
+    registro = carimbar(tabela, registro);
     const resultado = await this.interno.criar(tabela, registro);
     await this.logar(
       tabela,
@@ -99,7 +114,7 @@ export class HistoricoDataSource implements DataSource {
     mudancas: Partial<MapaTabelas[K]>,
   ): Promise<MapaTabelas[K]> {
     if (TABELAS_SO_DE_INCLUSAO.has(tabela)) soInclusao(tabela, "atualizar");
-    const resultado = await this.interno.atualizar(tabela, id, mudancas);
+    const resultado = await this.interno.atualizar(tabela, id, carimbar(tabela, mudancas));
     const campos = Object.keys(mudancas)
       .filter((c) => !["atualizado_por", "atualizado_em"].includes(c))
       .join(", ");
@@ -114,7 +129,7 @@ export class HistoricoDataSource implements DataSource {
     mudancas: Partial<MapaTabelas[K]>,
   ): Promise<MapaTabelas[K] | null> {
     if (TABELAS_SO_DE_INCLUSAO.has(tabela)) soInclusao(tabela, "atualizar");
-    const resultado = await this.interno.atualizarSe(tabela, id, condicao, mudancas);
+    const resultado = await this.interno.atualizarSe(tabela, id, condicao, carimbar(tabela, mudancas));
     if (!resultado) return null; // Não gravou: não há o que registrar.
     const campos = Object.keys(mudancas)
       .filter((c) => !["atualizado_por", "atualizado_em"].includes(c))
@@ -214,7 +229,14 @@ export class HistoricoDataSource implements DataSource {
         } as MapaTabelas["historico"],
       });
     }
-    await this.interno.gravarLote([...operacoes, ...logs]);
+    const carimbadas = operacoes.map((op) =>
+      op.tipo === "criar"
+        ? { ...op, registro: carimbar(op.tabela, op.registro) }
+        : op.tipo === "atualizar"
+          ? { ...op, mudancas: carimbar(op.tabela, op.mudancas) }
+          : op,
+    ) as OperacaoLote[];
+    await this.interno.gravarLote([...carimbadas, ...logs]);
   }
 
   /**

@@ -9,7 +9,7 @@
  * projeto → Contas de serviço → Gerar nova chave privada):
  *   FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY
  */
-import { getFirestore, type DocumentData, type DocumentReference, type Firestore } from "firebase-admin/firestore";
+import { FieldValue, getFirestore, type DocumentData, type DocumentReference, type Firestore } from "firebase-admin/firestore";
 import { LoteMudou, type CondicaoConsulta, type DataSource, type OperacaoLote, type OpcoesConsulta } from "./datasource";
 
 /** O que `WriteBatch` e `Transaction` têm em comum: o mesmo lote monta nos dois. */
@@ -21,17 +21,55 @@ type Escritor = {
 };
 import { obterAppAdmin } from "./firebaseAdmin";
 import { exigirId, semUndefined } from "./semUndefined";
+import { chaveDaAcao, Medidor } from "./medidorLeituras";
+
+/**
+ * A ação e o pedido, postos nos cabeçalhos pelo middleware (`x-tela`, `x-metodo`, `x-rota`, `x-req`). Fora
+ * de uma requisição (script, teste) o `headers()` do Next lança, e a leitura conta como "fora-de-requisicao".
+ */
+async function acaoAtual(): Promise<{ acao: string; pedido?: string }> {
+  try {
+    const { headers } = await import("next/headers");
+    const h = await headers();
+    const rota = h.get("x-rota");
+    if (!rota) return { acao: chaveDaAcao("fora-de-requisicao", "-", "-") };
+    // chaveDaAcao confere tela, método e rota: o cabeçalho pode não ter passado pelo middleware.
+    const pedido = h.get("x-req");
+    return { acao: chaveDaAcao(h.get("x-tela") ?? "externo", h.get("x-metodo") ?? "-", rota), pedido: pedido && pedido.length <= 64 ? pedido : undefined };
+  } catch {
+    return { acao: chaveDaAcao("fora-de-requisicao", "-", "-") };
+  }
+}
 import { TABELAS_SO_DE_INCLUSAO, type MapaTabelas, type NomeTabela } from "./schema";
 
 export class FirebaseDataSource implements DataSource {
   private db: Firestore;
 
+  private medidor: Medidor;
+
   constructor() {
     this.db = getFirestore(obterAppAdmin());
+    // Uma escrita por minuto por instância, com incremento (01/12/2026; ver lib/medidorLeituras.ts).
+    this.medidor = new Medidor(async (dia, acoes, tabelas) => {
+      const inc = (m: Record<string, number>) => Object.fromEntries(Object.entries(m).map(([k, n]) => [k, FieldValue.increment(n)]));
+      const porAcao = Object.fromEntries(
+        Object.entries(acoes).map(([k, a]) => [k, { leituras: FieldValue.increment(a.leituras), pedidos: FieldValue.increment(a.pedidos) }]),
+      );
+      await this.db.collection("medicao_leituras").doc(dia).set({ dia, acoes: porAcao, tabelas: inc(tabelas) }, { merge: true });
+    });
+  }
+
+  /** Conta o que a consulta leu (consulta vazia também cobra uma leitura). */
+  private async contarLidos(tabela: string, n: number): Promise<void> {
+    const { acao, pedido } = await acaoAtual();
+    this.medidor.contar(acao, tabela, Math.max(1, n), pedido);
+    // Sem esperar: a leitura não paga a escrita da contagem. Se a instância dormir antes, a soma se perde.
+    void this.medidor.talvezDescarregar();
   }
 
   async listar<K extends NomeTabela>(tabela: K): Promise<MapaTabelas[K][]> {
     const snap = await this.db.collection(tabela).get();
+    await this.contarLidos(tabela, snap.size);
     return snap.docs.map((doc) => doc.data() as MapaTabelas[K]);
   }
 
@@ -46,17 +84,22 @@ export class FirebaseDataSource implements DataSource {
     if (opcoes?.ordenarPor) q = q.orderBy(opcoes.ordenarPor, opcoes.decrescente ? "desc" : "asc");
     if (opcoes?.limite !== undefined) q = q.limit(opcoes.limite);
     const snap = await q.get();
+    await this.contarLidos(tabela, snap.size);
     return snap.docs.map((doc) => doc.data() as MapaTabelas[K]);
   }
 
   async contar(tabela: NomeTabela, condicoes: CondicaoConsulta[]): Promise<number> {
     let q: FirebaseFirestore.Query = this.db.collection(tabela);
     for (const c of condicoes) q = q.where(c.campo, c.op, c.valor);
-    return (await q.count().get()).data().count;
+    const n = (await q.count().get()).data().count;
+    // Agregação: uma leitura a cada mil entradas do índice.
+    await this.contarLidos(tabela, Math.ceil(n / 1000));
+    return n;
   }
 
   async obter<K extends NomeTabela>(tabela: K, id: string): Promise<MapaTabelas[K] | null> {
     const doc = await this.db.collection(tabela).doc(id).get();
+    await this.contarLidos(tabela, 1);
     return doc.exists ? (doc.data() as MapaTabelas[K]) : null;
   }
 

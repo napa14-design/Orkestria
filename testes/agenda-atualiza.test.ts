@@ -29,12 +29,12 @@ const { default: Rotinas } = await import("@/app/(app)/rotinas/page");
 const sessao = { id: "c", nome: "C", email: "c@x.com", perfil: "coordenador", sede_id: "dt", sedes: ["dt"] } as unknown as SessaoUsuario;
 
 describe("Agenda: o que se atualiza ao voltar para a aba", () => {
-  it("os blocos do dia e o realizado se atualizam, no máximo uma vez por minuto", () => {
+  it("os blocos do dia e o realizado não releem sozinhos ao voltar: antes perguntam se o dia mudou (01/12/2026)", () => {
     pedidos.length = 0;
     renderToStaticMarkup(createElement(ProvedorSessao, { sessao, children: createElement(Rotinas) }));
     const com = (prefixo: string) => pedidos.filter((p) => p.chave.startsWith(prefixo));
-    for (const p of [...com("/api/rotinas?data="), ...com("/api/execucoes?de=")])
-      expect(p.opcoes, p.chave).toMatchObject({ revalidateOnFocus: true, focusThrottleInterval: 60_000 });
+    // A releitura ao voltar é do `useReleSeMudou` (testes/leituras.test.ts cobre a pergunta no servidor).
+    for (const p of [...com("/api/rotinas?data="), ...com("/api/execucoes?de=")]) expect(p.opcoes?.revalidateOnFocus, p.chave).toBeFalsy();
     expect(com("/api/rotinas?data=")).toHaveLength(1);
     expect(com("/api/execucoes?de=")).toHaveLength(1);
   });

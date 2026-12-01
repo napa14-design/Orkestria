@@ -74,6 +74,30 @@ describe("Central do dia: sede no link e cobertura do cadastro", () => {
       expect((await getCentralDia(COORD, SEDE)).proxima).toMatchObject({ id: "dia-nao-montado", href: `/rotinas?sede=${SEDE}` });
     });
 
+    // 01/12/2026: a Central passou a ler a rota e as tarefas aos poucos (páginas de 25) em vez de inteiras.
+    it("dia não montado, lendo aos poucos: rota só de evento não conta; tarefa utilizável depois das 25 primeiras conta", async () => {
+      const d = await getDataSource();
+      await d.excluir("rotinas_planejadas", "b-tNaAgenda-2026-11-04");
+      const item = (id: string, extra: object) =>
+        d.criar("modelos_rotina", {
+          id, nome_modelo: "Evento", sede_id: SEDE, funcionario_id: "fa", tarefa_id: "tNaAgenda", local_id: "christus_l1",
+          inicio_planejado: "07:00", duracao_min: 30, padrao: true, criado_em: "", atualizado_em: "", ...extra,
+        } as never);
+      for (let i = 0; i < 30; i++) await item(`ev-${i}`, { evento: true });
+      expect((await getCentralDia(COORD, SEDE)).proxima.id).toBe("sem-rota-padrao");
+      await item("rota-de-verdade", {});
+      expect((await getCentralDia(COORD, SEDE)).proxima.id).toBe("dia-nao-montado");
+
+      // Só tarefa sem tempo: o cadastro impede montar. Uma utilizável depois de 30 inúteis destrava.
+      for (const t of await d.listar("tarefas")) if (t.sede_id === SEDE) await d.atualizar("tarefas", t.id, { tempo_base_min: 0, regra_calculo: "fixo", presenca: false });
+      for (let i = 0; i < 30; i++) await tarefa(`sem-tempo-${i}`, { tempo_base_min: 0, regra_calculo: "fixo", presenca: false });
+      expect((await getCentralDia(COORD, SEDE)).proxima.id).toBe("sem-tarefas-utilizaveis");
+      await tarefa("zz-utilizavel", { tempo_base_min: 15 });
+      expect((await getCentralDia(COORD, SEDE)).proxima.id).toBe("dia-nao-montado");
+      await d.atualizar("tarefas", "zz-utilizavel", { ativo: false });
+      expect((await getCentralDia(COORD, SEDE)).proxima.id).toBe("sem-tarefas-utilizaveis");
+    });
+
     it("falta para cobrir e feriado com bloco também levam a sede", async () => {
       const d = await getDataSource();
       await d.criar("ausencias", {

@@ -6,6 +6,7 @@ import AvisoAtualizacao from "./AvisoAtualizacao";
 import { ProvedorSessao } from "./SessaoContexto";
 import { useEffect, useRef, useState } from "react";
 import { SWRConfig, type Middleware } from "swr";
+import { assuntoDaChave, estaFresco, marcarBuscado } from "@/lib/cacheCadastro";
 import type { SessaoUsuario } from "@/lib/permissions";
 
 /**
@@ -25,6 +26,28 @@ const catalogoSemRebusca: Middleware = (useSWRNext) => (chave, buscar, config) =
     buscar,
     typeof chave === "string" && CATALOGOS.has(chave) ? { ...config, revalidateIfStale: false } : config,
   );
+
+/**
+ * Cadastro da sede (tarefas, locais, funcionários…) vale 15 minutos no cache: dentro disso, trocar de tela
+ * não busca de novo. Quem salva invalida na hora (lib/cacheCadastro, 01/12/2026).
+ */
+const cadastroComValidade: Middleware = (useSWRNext) => (chave, buscar, config) => {
+  const ehCadastro = typeof chave === "string" && assuntoDaChave(chave) !== null;
+  const buscarMarcando =
+    ehCadastro && buscar
+      ? async (...args: unknown[]) => {
+          const r = await (buscar as (...a: unknown[]) => unknown)(...args);
+          marcarBuscado(chave as string);
+          return r;
+        }
+      : buscar;
+  return useSWRNext(
+    chave,
+    buscarMarcando as typeof buscar,
+    ehCadastro ? { ...config, revalidateIfStale: !estaFresco(chave as string) } : config,
+  );
+};
+
 
 type Item = {
   href: string;
@@ -179,7 +202,7 @@ export default function AppShell({
         // reduz leituras do Firestore. As mutações já mantêm a tela fresca.
         revalidateOnFocus: false,
         revalidateOnReconnect: false,
-        use: [catalogoSemRebusca],
+        use: [catalogoSemRebusca, cadastroComValidade],
       }}
     >
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>

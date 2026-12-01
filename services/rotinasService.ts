@@ -175,6 +175,31 @@ export async function getRotinasByData(
   return ds.consultar("rotinas_planejadas", cond);
 }
 
+/**
+ * O dia da sede mudou desde `desde`? Compara quantos blocos e realizados existem (pega exclusão e criação)
+ * e conta os alterados desde então (pega edição: toda gravação nessas tabelas carimba `atualizado_em`, no
+ * `lib/historico.ts`). São contagens no índice, umas 4 leituras. Se a consulta falhar (índice ainda não
+ * publicado), responde que mudou: a tela relê, como antes.
+ */
+export async function mudouODia(sedeId: string, data: string, desde: string, blocos: number, realizados: number): Promise<boolean> {
+  const ds = await getDataSource();
+  const doDia: Parameters<typeof ds.contar>[1] = [{ campo: "sede_id", op: "==", valor: sedeId }, { campo: "data", op: "==", valor: data }];
+  const doRealizado: Parameters<typeof ds.contar>[1] = [{ campo: "sede_id", op: "==", valor: sedeId }, { campo: "data_execucao", op: "==", valor: data }];
+  const depois = { campo: "atualizado_em", op: ">=" as const, valor: desde };
+  try {
+    const [nr, ne, r, e] = await Promise.all([
+      ds.contar("rotinas_planejadas", doDia),
+      ds.contar("execucoes_realizadas", doRealizado),
+      ds.contar("rotinas_planejadas", [...doDia, depois]),
+      ds.contar("execucoes_realizadas", [...doRealizado, depois]),
+    ]);
+    return nr !== blocos || ne !== realizados || r > 0 || e > 0;
+  } catch (erro) {
+    console.warn("[rotinas] não deu para saber se o dia mudou (índice?); a tela relê", erro);
+    return true;
+  }
+}
+
 export async function getRotinasPeriodo(
   de: string,
   ate: string,

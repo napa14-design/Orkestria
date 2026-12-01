@@ -5,24 +5,92 @@
       "collectionGroup": "rotinas_planejadas",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "sede_id", "order": "ASCENDING" },
-        { "fieldPath": "data", "order": "ASCENDING" }
+        {
+          "fieldPath": "sede_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "data",
+          "order": "ASCENDING"
+        }
       ]
     },
     {
       "collectionGroup": "execucoes_realizadas",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "sede_id", "order": "ASCENDING" },
-        { "fieldPath": "data_execucao", "order": "ASCENDING" }
+        {
+          "fieldPath": "sede_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "data_execucao",
+          "order": "ASCENDING"
+        }
       ]
     },
     {
       "collectionGroup": "historico",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "tabela", "order": "ASCENDING" },
-        { "fieldPath": "criado_em", "order": "DESCENDING" }
+        {
+          "fieldPath": "tabela",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "criado_em",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "ausencias",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "sede_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "data_fim",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "rotinas_planejadas",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "sede_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "data",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "atualizado_em",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "execucoes_realizadas",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "sede_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "data_execucao",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "atualizado_em",
+          "order": "ASCENDING"
+        }
       ]
     }
   ],

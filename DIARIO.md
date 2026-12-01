@@ -7,6 +7,55 @@
 
 ---
 
+## 2026-12-01 — Menos leituras: cache do cadastro, contador por ação, Central, Agenda e ausências
+
+A conta do Firestore é por leitura (6,3 milhões em novembro). Medi em produção quanto cada tela lê ao abrir:
+o que mais pesava não era o dia, era o **cadastro da sede** (todas as tarefas e locais) relido a cada tela —
+no DT2, 572 tarefas e 126 locais toda vez que se abria a Agenda, o Acompanhamento ou a Central.
+
+- **Cadastro vale 15 minutos no navegador** (`lib/cacheCadastro.ts`, middleware no `AppShell`): tarefas,
+  locais, funcionários, sedes, parâmetros, feriados, períodos, qualificações, tempos e empresas. Trocar de
+  tela dentro disso não busca de novo. Quem salva invalida na hora o assunto que mexeu (`clientApi`); o que
+  outra pessoa mudou aparece em até 15 minutos ou ao recarregar. Rotinas, execuções, ausências e eventuais
+  continuam sempre frescos. No navegador: 5 trocas de tela, nenhuma busca nova de cadastro (antes, ~15).
+- **Contador de leituras por ação** (`lib/medidorLeituras.ts`): o adaptador do Firestore anota cada
+  leitura com a tela de onde veio o pedido, o método e a rota ("rotinas · GET /api/tarefas" = a Agenda
+  buscando as tarefas) e conta cada pedido uma vez, então leituras ÷ pedidos = custo de uma ação. Grava
+  `medicao_leituras/<dia>` no máximo uma vez por minuto por instância, com incremento. O middleware põe
+  tela, método, rota e um id do pedido em cabeçalhos (por cima do que o cliente mandar). Aproximado de
+  propósito; nunca derruba a requisição. Sem pessoa nem sede.
+- Revisões: o auditor reprovou a primeira versão do cache (recalibrar categoria muda tarefas e o cache não
+  sabia; salvar relia a lista aberta) — corrigido, e a escrita só vence a validade, sem rebuscar. A segurança
+  liberou com ressalvas: o contador confere tela, método e rota sozinho (caminho que o middleware pula chega
+  com o cabeçalho do cliente) e a rota só guarda nomes fixos conhecidos (o resto vira ":id"). Quem perde
+  uma sede ou é rebaixado sem trocar de sessão vê por até 15 min o cadastro que já tinha recebido na aba.
+- **Central com o dia não gerado** lia todas as tarefas e a rota inteira da sede só para escolher a frase
+  ("gere o dia" ou "monte a rota"): no DT2, ~1.200 leituras por abertura. Agora lê aos poucos (25 por vez) e
+  para na primeira que responde; a frase é a mesma.
+- **Agenda ao voltar para a aba só relê se o dia mudou** (pedido do dono): antes relia o dia inteiro da sede
+  a cada volta (~270 leituras no Sul 3), mesmo sem nada novo. Agora pergunta antes a `/api/rotinas/mudou`
+  — contagem de blocos e realizados e quantos foram alterados desde a última leitura, umas 4 leituras — e só
+  relê se sim; o realizado de outra pessoa continua aparecendo em até 1 minuto. Para não escapar alteração,
+  todo bloco e realizado passa a levar `atualizado_em` em qualquer gravação (carimbado em `lib/historico.ts`,
+  por onde toda escrita passa — algumas não carimbavam); exclusão aparece pela contagem. O "desde" é a hora
+  do servidor (a rota devolve `agora`), com 5 s de folga. Índices novos: (sede_id, data, atualizado_em) em
+  rotinas e (sede_id, data_execucao, atualizado_em) em execuções; sem eles a rota responde "mudou" e a tela
+  relê, como antes. A visão semanal segue relendo ao voltar, no máximo uma vez por minuto.
+- **Ausências por data**: Agenda, Acompanhamento, Central, Painel e ficha liam o histórico inteiro de
+  ausências da sede a cada abertura (só cresce). Agora só as que ainda não tinham acabado na data
+  (`data_fim >= data`). Precisa do índice `ausencias` (sede_id + data_fim) em `firestore.indexes.json`;
+  enquanto não for publicado, cai no jeito antigo sozinho.
+- **Resumo do Chromos ficou como está:** ele recalcula o mês inteiro uma vez por dia (~25 mil leituras em
+  média), mas a ocupação é média por pessoa no período, então não dá para somar dias já calculados sem mudar
+  os números. Fazer exato exigiria guardar e conferir cópias das rotinas, para cerca de R$ 2 por mês.
+
+Arquivos: `lib/cacheCadastro.ts`, `lib/medidorLeituras.ts`, `lib/firebaseClient.ts`, `lib/clientApi.ts`,
+`components/AppShell.tsx`, `middleware.ts`, `services/centralDiaService.ts`, `services/ausenciasService.ts`,
+`services/fichaPdf.ts`, `services/rotinasService.ts` (`mudouODia`), `app/api/rotinas/mudou`, `lib/historico.ts`,
+`app/(app)/rotinas/useRotinaData.ts`, `firestore.indexes.json`, `testes/`, `docs/02`.
+
+---
+
 ## 2026-11-30 — Revisão de Locais e Tarefas, e local com tarefa ativa não se desativa
 
 **Trava.** Desativar um local que ainda tem tarefa ativa é recusado (`LOCAL_COM_TAREFAS_ATIVAS`), com a

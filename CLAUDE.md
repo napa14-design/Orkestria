@@ -166,3 +166,4 @@ verificação do token por algo sem `jwks-rsa` (a API REST do Identity Toolkit,
   índice lá. O Histórico **por tabela** (tabela + criado_em, 22/10/2026) também
   depende de índice: até ele ser publicado, cai no jeito antigo e lê o histórico
   inteiro daquela tabela.
+  As **ausências por data** (sede + data_fim, 01/12/2026) idem: sem o índice, leem a sede inteira.

@@ -14,11 +14,29 @@ export async function getAusencias(filtro?: {
   sedeId?: string;
 }): Promise<Ausencia[]> {
   const ds = await getDataSource();
-  // Quando há sede (caso comum), lê só as ausências da sede; senão, todas.
-  // O recorte por data é em memória (não dá p/ indexar intervalo data_inicio/fim).
-  const base = filtro?.sedeId
-    ? await ds.consultar("ausencias", [{ campo: "sede_id", op: "==", valor: filtro.sedeId }])
-    : await ds.listar("ausencias");
+  // Quando há sede (caso comum), lê só as ausências da sede; senão, todas. Com data, só as que ainda não
+  // tinham acabado nela (`data_fim >= início`): antes cada Agenda, Acompanhamento e Central lia o histórico
+  // inteiro de ausências da sede, que só cresce (01/12/2026). O resto do recorte é em memória (o intervalo
+  // data_inicio/fim não se indexa). Precisa do índice sede_id + data_fim; sem ele, cai no jeito antigo.
+  const desde = filtro?.data ?? filtro?.de;
+  let base: Ausencia[];
+  if (filtro?.sedeId && desde) {
+    try {
+      base = await ds.consultar("ausencias", [
+        { campo: "sede_id", op: "==", valor: filtro.sedeId },
+        { campo: "data_fim", op: ">=", valor: desde },
+      ]);
+    } catch (e) {
+      console.warn("[ausencias] índice sede_id + data_fim indisponível, lendo a sede inteira", e);
+      base = await ds.consultar("ausencias", [{ campo: "sede_id", op: "==", valor: filtro.sedeId }]);
+    }
+  } else if (desde) {
+    base = await ds.consultar("ausencias", [{ campo: "data_fim", op: ">=", valor: desde }]);
+  } else {
+    base = filtro?.sedeId
+      ? await ds.consultar("ausencias", [{ campo: "sede_id", op: "==", valor: filtro.sedeId }])
+      : await ds.listar("ausencias");
+  }
   return base.filter((a) => {
     if (filtro?.data) return a.data_inicio <= filtro.data && filtro.data <= a.data_fim;
     if (filtro?.de && a.data_fim < filtro.de) return false;

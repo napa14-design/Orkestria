@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { COOKIE_SESSAO } from "./lib/sessionConstants";
+import { telaDoReferer } from "./lib/medidorLeituras";
 
 /**
  * Bloqueia o acesso às páginas sem cookie de sessão. A verificação
@@ -8,6 +9,18 @@ import { COOKIE_SESSAO } from "./lib/sessionConstants";
  */
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+  // Tela, método, rota e um id do pedido vão em cabeçalhos para o contador de leituras saber de que ação veio
+  // cada uma (lib/medidorLeituras). Sobrescrevem o que o cliente mandar — onde o middleware roda: o matcher
+  // pula caminhos terminados em imagem, e por isso o contador também confere os valores (chaveDaAcao).
+  const seguir = () => {
+    if (!pathname.startsWith("/api/")) return NextResponse.next();
+    const cabecalhos = new Headers(req.headers);
+    cabecalhos.set("x-rota", pathname);
+    cabecalhos.set("x-metodo", req.method);
+    cabecalhos.set("x-tela", telaDoReferer(req.headers.get("referer"), req.nextUrl.origin));
+    cabecalhos.set("x-req", crypto.randomUUID());
+    return NextResponse.next({ request: { headers: cabecalhos } });
+  };
   const publico =
     pathname === "/login" ||
     pathname.startsWith("/api/auth/") ||
@@ -20,7 +33,7 @@ export function middleware(req: NextRequest) {
     pathname.startsWith("/_next") ||
     pathname === "/favicon.ico";
 
-  if (publico) return NextResponse.next();
+  if (publico) return seguir();
 
   const temCookie = Boolean(req.cookies.get(COOKIE_SESSAO)?.value);
   if (!temCookie) {
@@ -31,7 +44,7 @@ export function middleware(req: NextRequest) {
     url.pathname = "/login";
     return NextResponse.redirect(url);
   }
-  return NextResponse.next();
+  return seguir();
 }
 
 export const config = {
