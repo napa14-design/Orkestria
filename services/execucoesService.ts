@@ -8,7 +8,16 @@ import { cedidasNaCobertura, cobraDesvio, criticaNoDia, exigeJustificativa, ocup
 import { lerRemanejo } from "@/lib/remanejoAuto";
 import { agoraISO, ehIdRepetido, getDataSource } from "@/lib/datasource";
 import { agoraHHMM, hhmmParaMin, hojeISO, intervalosSobrepoem, somarDias } from "@/lib/dateUtils";
-import type { ExecucaoRealizada, Perfil, RotinaPlanejada, StatusRealizado, StatusRotina } from "@/types";
+import type {
+  ExecucaoRealizada,
+  ParametrosResolvidos,
+  Perfil,
+  Requisito,
+  RotinaPlanejada,
+  StatusRealizado,
+  StatusRotina,
+  Tarefa,
+} from "@/types";
 import { noQuadro } from "@/lib/desligamento";
 import { blocosNoEmprestimo } from "@/lib/emprestimo";
 import { podeAlterarSede, podeRegistrarRealizado, type SessaoUsuario } from "@/lib/permissions";
@@ -119,37 +128,53 @@ export async function confirmarDiaComoPlanejado(
 ): Promise<ResultadoFechamentoDia> {
   const ds = await getDataSource();
   const escolhidas = opts.somente ? new Set(opts.somente) : null;
-  const [todasDoDia, execucoes, requisitos, tarefas] = await Promise.all([
+  // ⚠️ Leituras (02/12/2026): ~1.000 por clique no PQL 1. Cada bloco confirmado relia os 12
+  // parâmetros, a tarefa e os requisitos dela (~15 por bloco), e a consulta das tarefas da sede
+  // inteira lia 100 a 570 documentos. Agora o cadastro é lido uma vez e entregue ao
+  // `registrarExecucao` (`lido`), e só as tarefas dos blocos que podem ser confirmados.
+  const [todasDoDia, execucoes, requisitos, parametros, eventuais] = await Promise.all([
     getRotinasByData(opts.data, opts.sedeId),
     getExecucoes(opts.data, opts.data, opts.sedeId),
     ds.listar("requisitos"),
-    ds.consultar("tarefas", [{ campo: "sede_id", op: "==", valor: opts.sedeId }]),
+    resolverParametros(opts.sedeId),
+    getServicosEventuais(opts.data, opts.data, opts.sedeId),
   ]);
   const rotinas = escolhidas ? todasDoDia.filter((r) => escolhidas.has(r.id)) : todasDoDia;
+  const jaRegistrada = new Set(execucoes.map((e) => e.rotina_id));
+  // O que o laço abaixo não conta logo de cara como "já registrada": só esses precisam do resto.
+  const abertas = rotinas.filter((r) => !jaRegistrada.has(r.id) && (r.status === "planejada" || r.status === "pendente"));
   // Por funcionário, como o `ausenteEm`: pela sede gravada na ausência, quem foi
   // transferido depois dela escapava e voltava a ser creditado (revisão de segurança).
-  const funcsDoDia = [...new Set(rotinas.map((r) => r.funcionario_id))];
+  const funcsDoDia = [...new Set(abertas.map((r) => r.funcionario_id))];
   const ausenciasDoDia = await Promise.all(funcsDoDia.map((id) => ausenteEm(id, opts.data)));
   const ausentes = new Set(funcsDoDia.filter((_, i) => ausenciasDoDia[i]));
   // Empréstimo (23/11/2026): o bloco do horário em que a pessoa estava em outra unidade não é
   // dela para fechar como feito — conta com os de quem faltou ("Feita por…" ou "Não feita").
-  const noEmprestimo = blocosNoEmprestimo(rotinas, await getServicosEventuais(opts.data, opts.data, opts.sedeId));
-
-  const jaRegistrada = new Set(execucoes.map((e) => e.rotina_id));
-  const nomeDoEpi = new Map(requisitos.filter((r) => r.tipo === "epi").map((r) => [r.id, r.nome]));
-  const tMap = new Map(tarefas.map((t) => [t.id, t]));
-  const episDaTarefa = (tarefaId: string): string[] =>
-    (tMap.get(tarefaId)?.requisitos ?? "")
-      .split(",")
-      .filter(Boolean)
-      .map((id) => nomeDoEpi.get(id))
-      .filter((n): n is string => !!n);
+  const noEmprestimo = blocosNoEmprestimo(rotinas, eventuais);
 
   // Só o que já terminou. Três casos, e juntar dois deles era um bug: com
   // `data >= hoje`, um dia FUTURO usava a hora de agora como limite e confirmava
   // como realizado o que ainda não tinha acontecido.
   const hoje = hojeISO();
   const limite = opts.data > hoje ? "00:00" : opts.data === hoje ? agoraHHMM() : "23:59";
+
+  // Pelo id, e não pela sede: tarefa de outra sede (cobertura) também tem os EPIs dela — pela
+  // sede, ela saía sem EPI daqui e o `registrarExecucao` barrava o fechamento inteiro.
+  const idsTarefas = new Set(
+    abertas
+      .filter((r) => !ausentes.has(r.funcionario_id) && !noEmprestimo.has(r.id) && r.fim_planejado <= limite)
+      .map((r) => r.tarefa_id),
+  );
+  const tarefas = await Promise.all([...idsTarefas].map((id) => ds.obter("tarefas", id)));
+  const tMap = new Map(tarefas.filter((t): t is Tarefa => !!t).map((t) => [t.id, t]));
+  const rMap = new Map(requisitos.map((r) => [r.id, r]));
+  const episDaTarefa = (tarefaId: string): string[] =>
+    (tMap.get(tarefaId)?.requisitos ?? "")
+      .split(",")
+      .filter(Boolean)
+      .map((id) => rMap.get(id))
+      .filter((r) => r?.tipo === "epi")
+      .map((r) => r!.nome);
 
   const res: ResultadoFechamentoDia = {
     confirmadas: 0,
@@ -209,7 +234,13 @@ export async function confirmarDiaComoPlanejado(
       },
       // Sem atalho quando há EPI: aí a declaração é de verdade, e o servidor
       // deve tratá-la como o formulário completo.
-      { perfil, confirmacaoRapida: epis.length === 0, soSeNovo: true, emprestimoConferido: true },
+      {
+        perfil,
+        confirmacaoRapida: epis.length === 0,
+        soSeNovo: true,
+        emprestimoConferido: true,
+        lido: { parametros, tarefas: tMap, requisitos: rMap },
+      },
     ).catch((e) => {
       if (!ehJaRegistrada(e)) throw e;
       registradasNoMeio++;
@@ -259,6 +290,14 @@ export async function registrarExecucao(
     soSeNovo?: boolean;
     /** Quem chama já tirou os blocos do horário de empréstimo (o fechamento): poupa a leitura. */
     emprestimoConferido?: boolean;
+    /**
+     * Cadastro que quem chama já leu (o fechamento, uma vez para o dia todo): sem isto, cada bloco
+     * relia parâmetros, tarefa e requisitos. O que faltar no mapa é lido aqui, como antes.
+     * ⚠️ A checagem de EPI abaixo passa a usar o que quem chama leu: EPI posto na tarefa DURANTE o
+     * fechamento (segundos) não barra aquele fechamento. Risco aceito (auditoria, 02/12/2026); reler a
+     * tarefa por bloco desfaria a economia. A decisão do fechamento já usava a leitura do começo.
+     */
+    lido?: { parametros: ParametrosResolvidos; tarefas: Map<string, Tarefa>; requisitos: Map<string, Requisito> };
   },
 ): Promise<ExecucaoRealizada> {
   const ds = await getDataSource();
@@ -328,9 +367,9 @@ export async function registrarExecucao(
     supervisor_id: dados.supervisor_id,
   };
 
-  const parametros = await resolverParametros(rotina.sede_id);
+  const parametros = opcoes.lido?.parametros ?? (await resolverParametros(rotina.sede_id));
   // Tarefa com "tempo é referência" não cobra desvio (execução varia muito).
-  const tarefa = await ds.obter("tarefas", rotina.tarefa_id);
+  const tarefa = opcoes.lido?.tarefas.get(rotina.tarefa_id) ?? (await ds.obter("tarefas", rotina.tarefa_id));
 
   // O caminho de um toque não pode afirmar uso de EPI sem a declaração humana.
   // A UI já esconde o atalho, e esta validação fecha também chamadas diretas.
@@ -339,7 +378,7 @@ export async function registrarExecucao(
       tarefa.requisitos
         .split(",")
         .filter(Boolean)
-        .map((id) => ds.obter("requisitos", id)),
+        .map((id) => opcoes.lido?.requisitos.get(id) ?? ds.obter("requisitos", id)),
     );
     if (requisitos.some((requisito) => requisito?.tipo === "epi")) {
       throw new ErroValidacao([

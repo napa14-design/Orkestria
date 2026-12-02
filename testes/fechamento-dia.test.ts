@@ -15,7 +15,7 @@
  * O teste que mais importa aqui é o último: **as quatro contas somadas têm de dar
  * o total de blocos do dia**. É a invariante que os dois bugs violaram.
  */
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { confirmarDiaComoPlanejado, getExecucoes } from "@/services/execucoesService";
 import { MemoryDataSource, reiniciarBanco } from "@/lib/memoryStore";
 import { hojeISO } from "@/lib/dateUtils";
@@ -243,5 +243,48 @@ describe("confirmarDiaComoPlanejado", () => {
     const confirmadas = (await getExecucoes(ONTEM, ONTEM, SEDE)).map((e) => e.rotina_id).sort();
     expect(confirmadas).toEqual(["m1", "m3"]);
     expect(await getExecucoes(FUTURO, FUTURO, SEDE)).toHaveLength(0);
+  });
+
+  it("lê o cadastro uma vez por fechamento, não uma vez por bloco (leituras, 02/12/2026)", async () => {
+    // ~1.000 leituras por clique no PQL 1: cada bloco relia os parâmetros, a tarefa e os requisitos.
+    const t = await tarefaSemEpi("t-sem-epi");
+    for (let i = 0; i < 30; i++) await bloco(`l${i}`, ONTEM, "07:00", "07:10", i % 2 ? t : TAREFA_COM_EPI, { funcionario_id: `f${i}` });
+    const chamadas: string[] = [];
+    const espias = (["listar", "consultar", "obter"] as const).map((m) => {
+      const original = MemoryDataSource.prototype[m];
+      return vi.spyOn(MemoryDataSource.prototype, m).mockImplementation(function (this: never, tabela: never, ...resto: never[]) {
+        chamadas.push(`${m}:${tabela}`);
+        return (original as (...a: unknown[]) => unknown).call(this, tabela, ...resto);
+      } as never);
+    });
+    const res = await confirmarDiaComoPlanejado({ sedeId: SEDE, data: ONTEM, declararEpi: true }, "sup", "coordenador");
+    espias.forEach((e) => e.mockRestore());
+    expect(res.confirmadas).toBe(30);
+    const n = (k: string) => chamadas.filter((c) => c === k).length;
+    expect(n("listar:parametros")).toBe(1);
+    expect(n("listar:requisitos")).toBe(1);
+    expect(n("obter:requisitos")).toBe(0);
+    expect(n("obter:tarefas")).toBe(2); // as duas tarefas do dia, e nenhuma tarefa da sede inteira
+    expect(n("consultar:tarefas")).toBe(0);
+    expect(n("obter:rotinas_planejadas")).toBe(30); // o bloco continua relido na hora de gravar
+  });
+
+  it("tarefa de outra sede com EPI: sem declaração, conta como sem declaração em vez de barrar o fechamento", async () => {
+    await ds.criar("tarefas", {
+      id: "t-fora", nome_tarefa: "Coberta", tipo_tarefa: "Rota", local_id: "l-fora", sede_id: "christus_ald",
+      regra_calculo: "fixo", tempo_base_min: 10, quantidade: 1, frequencia: "diaria",
+      prioridade: "media", requisitos: "rq3", ativo: true, observacoes: "",
+      criado_por: "t", atualizado_por: "t", ...aud,
+    });
+    const t = await tarefaSemEpi("t-sem-epi");
+    await bloco("x1", ONTEM, "07:00", "07:10", "t-fora");
+    await bloco("x2", ONTEM, "08:00", "08:10", t);
+    const res = await confirmarDiaComoPlanejado({ sedeId: SEDE, data: ONTEM }, "sup", "coordenador");
+    expect(res.sem_declaracao).toBe(1);
+    expect(res.confirmadas).toBe(1);
+    somaFecha(res, 2);
+    const comEpi = await confirmarDiaComoPlanejado({ sedeId: SEDE, data: ONTEM, declararEpi: true }, "sup", "coordenador");
+    expect(comEpi.confirmadas).toBe(1);
+    expect((await getExecucoes(ONTEM, ONTEM, SEDE)).find((e) => e.rotina_id === "x1")?.epis_confirmados).toBe("Luvas nitrílicas");
   });
 });

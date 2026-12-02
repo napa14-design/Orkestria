@@ -7,6 +7,36 @@
 
 ---
 
+## 2026-12-02 — "Fechar o dia" lê o cadastro uma vez, não uma vez por bloco
+
+O contador da primeira manhã (02/12) mostrou o "Fechar o dia como planejado" no topo: **~1.000 leituras por
+clique** (6.155 em 6). A conta, medida no PQL 1 (181 blocos, 119 tarefas):
+
+- **por bloco confirmado, ~16 leituras**: o `registrarExecucao` relia os 12 parâmetros (a tabela inteira), a
+  tarefa e os requisitos dela, além do bloco, da execução e da checagem do id novo. Com 40 blocos, ~640;
+- **fixo, ~420**: os blocos do dia, o realizado, os requisitos, as **tarefas da sede inteira** (119 no PQL 1,
+  572 no DT2), uma consulta de ausência por funcionário e os eventuais.
+
+Agora o fechamento lê parâmetros e requisitos uma vez e entrega ao `registrarExecucao` (`opcoes.lido`; o que
+faltar no mapa é lido como antes). As tarefas são lidas por id, uma por tarefa distinta dos blocos que podem ser
+confirmados, e a ausência só de quem tem bloco em aberto. Por bloco sobram 3 leituras: o bloco relido na hora
+de gravar, a execução daquele bloco e a checagem do id novo. Estimativa para o mesmo clique: ~1.060 → ~460. O
+resto é o dia em si.
+
+Auditoria: aprovado com ressalvas. Em 400 cenários aleatórios, o antigo e o novo deram as mesmas contas e os
+mesmos registros, salvo a tarefa de outra sede. Risco aceito: um EPI posto na tarefa *durante* o fechamento (uma
+janela de segundos) não barra aquele fechamento, porque a checagem usa a leitura do começo. Reler a tarefa por
+bloco desfaria a economia.
+
+De carona: tarefa de **outra sede** (cobertura) com EPI saía sem EPI no fechamento, porque a busca era pelas
+tarefas da sede, e o `registrarExecucao` barrava o fechamento inteiro com "exige confirmação de EPI". Pela busca
+por id, ela conta como "sem declaração", ou é confirmada com os EPIs quando há a declaração.
+
+Testes novos em `testes/fechamento-dia.test.ts`: as leituras de cadastro não crescem com os blocos (30 blocos,
+1 leitura de parâmetros; antes, 30) e o caso da tarefa de outra sede. Os dois falham no código anterior.
+
+Arquivos: `services/execucoesService.ts`, `testes/fechamento-dia.test.ts`.
+
 ## 2026-12-01 — Menos leituras: cache do cadastro, contador por ação, Central, Agenda e ausências
 
 A conta do Firestore é por leitura (6,3 milhões em novembro). Medi em produção quanto cada tela lê ao abrir:
