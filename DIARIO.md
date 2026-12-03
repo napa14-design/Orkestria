@@ -7,6 +7,15 @@
 
 ---
 
+## 2026-12-03 — Agenda: o balão da tarefa do fim do dia não sai mais da tela
+
+Relato da coordenação: na última tarefa do dia, o balão de detalhes ficava pela metade e não dava para editar o
+horário. O balão se posicionava supondo 230px de altura; com nome longo e o "Editar" aberto, ele passa de 300px,
+e o "Salvar" ficava abaixo da borda. Rolar a página para alcançá-lo fecha o balão. Agora a altura é medida (e
+remedida ao abrir o "Editar"), o balão sobe o que precisar e, em tela muito baixa, rola por dentro sem fechar.
+
+Arquivo: `components/agenda/BalaoDetalhe.tsx`.
+
 ## 2026-12-02 — "Fechar o dia" lê o cadastro uma vez, não uma vez por bloco
 
 O contador da primeira manhã (02/12) mostrou o "Fechar o dia como planejado" no topo: **~1.000 leituras por

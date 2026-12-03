@@ -4,7 +4,7 @@
  * Balãozinho de detalhes de um card (abre ao clicar). Recebe o {@link Run} e as
  * entidades já resolvidas; deriva o que exibe daí (sem objeto pré-formatado).
  */
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { formatarDuracao, hhmmParaMin } from "@/lib/dateUtils";
 import type { Run } from "@/lib/agenda";
 import type { Categoria, Local, StatusRotina, Tarefa } from "@/types";
@@ -54,14 +54,25 @@ export default function BalaoDetalhe({ run, x, y, tarefa, local, categoria, aoRe
   // Um run é a junção de blocos iguais e seguidos. Mexer só no primeiro
   // desmancharia a junção sem avisar, então a edição fica para o bloco único.
   const unico = run.membros.length === 1;
-  // Fecha no Esc ou ao rolar a página.
+  // ⚠️ Altura medida, não chutada: com 230px fixos, o balão de uma tarefa do fim do dia, com nome
+  // longo e o "Editar" aberto, passava da borda de baixo — o "Salvar" ficava fora da tela, e rolar
+  // fecha o balão (coordenação, 03/12/2026: "só aparece metade do quadrado").
+  const caixa = useRef<HTMLDivElement>(null);
+  const [altura, setAltura] = useState(230);
+  useLayoutEffect(() => {
+    if (caixa.current) setAltura(caixa.current.offsetHeight);
+  }, [editando, run]);
+  // Fecha no Esc ou ao rolar a página (rolar dentro do próprio balão, em tela baixa, não fecha).
   useEffect(() => {
     const aoTeclar = (e: KeyboardEvent) => e.key === "Escape" && aoFechar();
+    const aoRolar = (e: Event) => {
+      if (!caixa.current?.contains(e.target as Node)) aoFechar();
+    };
     window.addEventListener("keydown", aoTeclar);
-    window.addEventListener("scroll", aoFechar, true);
+    window.addEventListener("scroll", aoRolar, true);
     return () => {
       window.removeEventListener("keydown", aoTeclar);
-      window.removeEventListener("scroll", aoFechar, true);
+      window.removeEventListener("scroll", aoRolar, true);
     };
   }, [aoFechar]);
 
@@ -84,12 +95,15 @@ export default function BalaoDetalhe({ run, x, y, tarefa, local, categoria, aoRe
     <>
       <div onClick={aoFechar} style={{ position: "fixed", inset: 0, zIndex: 40 }} />
       <div
+        ref={caixa}
         role="dialog"
         onClick={(e) => e.stopPropagation()}
         style={{
           position: "fixed",
           left: Math.min(x + 8, window.innerWidth - 256),
-          top: Math.max(8, Math.min(y, window.innerHeight - 230)),
+          top: Math.max(8, Math.min(y, window.innerHeight - altura - 8)),
+          maxHeight: "calc(100vh - 16px)",
+          overflowY: "auto",
           width: 240,
           zIndex: 41,
           background: "var(--cartao)",
