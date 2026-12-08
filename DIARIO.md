@@ -7,6 +7,17 @@
 
 ---
 
+## 2026-12-08 — Agenda: quem está ausente mostra o dia em que volta
+
+Pedido da coordenação: no dia gerado, a coluna de quem está de férias dizia só "Férias", e para saber quando a
+pessoa voltava era preciso abrir Ausências. Agora o selo da coluna e o carimbo sobre ela dizem
+"Férias · volta 14/12" (vale para todo tipo de ausência). A volta é o primeiro dia de trabalho depois do fim
+da ausência: pula a folga da escala (férias até sexta, escala seg–sex → segunda) e os feriados da sede. Não
+enxerga outra ausência emendada logo depois: essa só aparece quando chegar o dia dela.
+
+Arquivos: `lib/calculations.ts` (`diaDeVolta`), `app/(app)/rotinas/useRotinaData.ts`, teste em
+`testes/dia-de-volta.test.ts`.
+
 ## 2026-12-03 — Agenda: o balão da tarefa do fim do dia não sai mais da tela
 
 Relato da coordenação: na última tarefa do dia, o balão de detalhes ficava pela metade e não dava para editar o

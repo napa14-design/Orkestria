@@ -21,7 +21,7 @@ import type {
   TipoLocal,
   TipoServico,
 } from "@/types";
-import { diaDaSemana, hhmmParaMin, minParaHHMM, parseDiasSemana } from "./dateUtils";
+import { diaDaSemana, hhmmParaMin, minParaHHMM, parseDiasSemana, somarDias } from "./dateUtils";
 import { cadeiaDoRemanejo } from "./remanejoAuto";
 import { sincronizarTrio } from "./intervalos";
 
@@ -694,6 +694,17 @@ export function jornadaDoDia(f: Funcionario, dataISO: string): JornadaEfetiva {
     intervalos: f.intervalos ?? "",
     trabalha,
   };
+}
+
+/**
+ * Primeiro dia de trabalho depois de uma ausência que termina em `dataFim`: pula as folgas
+ * da escala e os feriados da sede. Para a Agenda mostrar quando quem está de férias volta
+ * (pedido da coordenação, 08/12/2026). Não enxerga outra ausência emendada logo depois.
+ */
+export function diaDeVolta(f: Funcionario, dataFim: string, feriados: Feriado[] = []): string {
+  let d = somarDias(dataFim, 1);
+  for (let i = 0; i < 31 && (!jornadaDoDia(f, d).trabalha || feriadoDoDia(feriados, f.sede_id, d)); i++) d = somarDias(d, 1);
+  return d;
 }
 
 /** Funcionário com o horário daquela data aplicado (para agenda/validação). */

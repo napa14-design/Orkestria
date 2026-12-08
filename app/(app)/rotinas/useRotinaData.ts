@@ -9,7 +9,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { rotinaAguardaConfirmacao } from "@/lib/agenda";
-import { coberturaPorHistorico, jornadaDoDia } from "@/lib/calculations";
+import { coberturaPorHistorico, diaDeVolta, jornadaDoDia } from "@/lib/calculations";
 import { aoVoltarNaAgenda, lerComHora } from "@/lib/agendaMudou";
 import { fetcher } from "@/lib/clientApi";
 import { hojeISO, somarDias } from "@/lib/dateUtils";
@@ -220,12 +220,19 @@ export function useRotinaData(
   // ausências do dia + folgas da escala (ambas bloqueiam a coluna na agenda)
   const ausentesMap = useMemo(() => {
     const m = new Map<string, string>();
-    for (const a of ausencias ?? []) m.set(a.funcionario_id, ROTULO_AUSENCIA[a.tipo] ?? "Ausente");
+    // Com a data de volta ao lado ("Férias · volta 05/01"), para a coordenação se programar.
+    const porId = new Map((funcionarios ?? []).map((f) => [f.id, f]));
+    for (const a of ausencias ?? []) {
+      const f = porId.get(a.funcionario_id);
+      const volta = f && a.data_fim ? diaDeVolta(f, a.data_fim, feriados ?? []) : "";
+      const rotulo = ROTULO_AUSENCIA[a.tipo] ?? "Ausente";
+      m.set(a.funcionario_id, volta ? `${rotulo} · volta ${volta.slice(8, 10)}/${volta.slice(5, 7)}` : rotulo);
+    }
     for (const f of funcionarios ?? []) {
       if (!m.has(f.id) && !jornadaDoDia(f, data).trabalha) m.set(f.id, "Folga");
     }
     return m;
-  }, [ausencias, funcionarios, data]);
+  }, [ausencias, funcionarios, data, feriados]);
 
   const nFaltas = (ausencias ?? []).length;
   const faltamRegistrar = useMemo(() => {
