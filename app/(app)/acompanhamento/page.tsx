@@ -26,7 +26,7 @@ import {
   PARAMETROS_PADRAO,
 } from "@/lib/calculations";
 import { listaDoSupervisor } from "@/lib/agenda";
-import { blocosNoEmprestimo } from "@/lib/emprestimo";
+import { blocoCobertoPorCedida, blocosNoEmprestimo, equipeComCessoes, type FuncionarioNaAgenda } from "@/lib/emprestimo";
 import { apiPost, ErroApi, fetcher } from "@/lib/clientApi";
 import { baixarPlanilha } from "@/lib/planilha";
 import {
@@ -147,9 +147,27 @@ export default function PaginaAcompanhamento() {
     sedeId ? `/api/execucoes?de=${data}&ate=${data}&sede=${sedeId}` : null,
     fetcher,
   );
-  const { data: funcionarios } = useSWR<Funcionario[]>(
+  const { data: equipeDaSede } = useSWR<Funcionario[]>(
     sedeId ? `/api/funcionarios?sede=${sedeId}` : null,
     fetcher,
+  );
+  // Cessão (09/12/2026): quem foi cedido(a) a esta sede no dia também tem tarefa aqui; e quem é de
+  // outra sede com bloco aqui sem cessão (tomada de volta) vem como devolvida, para ter nome.
+  const idsDeFora = useMemo(() => {
+    if (!rotinas || !equipeDaSede) return "";
+    const daqui = new Set(equipeDaSede.map((f) => f.id));
+    return [...new Set(rotinas.filter((r) => !daqui.has(r.funcionario_id)).map((r) => r.funcionario_id))].sort().join(",");
+  }, [rotinas, equipeDaSede]);
+  const { data: recebidos } = useSWR<{ cedidas: FuncionarioNaAgenda[]; devolvidas: { id: string; nome: string }[] }>(
+    sedeId && equipeDaSede ? `/api/cessoes/recebidos?sede=${sedeId}&de=${data}&ate=${data}${idsDeFora ? `&devolvidas=${idsDeFora}` : ""}` : null,
+    fetcher,
+  );
+  const funcionarios = useMemo(
+    () =>
+      equipeDaSede
+        ? equipeComCessoes(equipeDaSede, recebidos?.cedidas ?? [], recebidos?.devolvidas ?? [], rotinas ?? [], sedeId)
+        : undefined,
+    [equipeDaSede, recebidos, rotinas, sedeId],
   );
   const { data: tarefas } = useSWR<Tarefa[]>(
     sedeId ? `/api/tarefas?sede=${sedeId}` : null,
@@ -184,7 +202,13 @@ export default function PaginaAcompanhamento() {
   // eventuais (sem descrição nem categoria); a trava contra "feita" no nome de quem estava
   // emprestado fica no servidor, para todo perfil.
   const noEmprestimo = useMemo(() => blocosNoEmprestimo(rotinas ?? [], eventuaisDoDia ?? []), [rotinas, eventuaisDoDia]);
-  const foraDaRota = (r: RotinaPlanejada) => ausentes.has(r.funcionario_id) || noEmprestimo.has(r.id);
+  // Cessão: o bloco de quem é de outra sede só é dela com a cessão cobrindo o horário inteiro; sem
+  // isso (tomada de volta), é como o de quem faltou — "Feita por…" (o servidor recusa o "✓ Feita").
+  const daSede = useMemo(() => new Set((equipeDaSede ?? []).map((f) => f.id)), [equipeDaSede]);
+  const foraDaRota = (r: RotinaPlanejada) =>
+    ausentes.has(r.funcionario_id) ||
+    noEmprestimo.has(r.id) ||
+    (!!equipeDaSede && !daSede.has(r.funcionario_id) && !blocoCobertoPorCedida(r, recebidos?.cedidas ?? []));
   const params = parametros ?? PARAMETROS_PADRAO;
   const emSobrecarga = useMemo(() => {
     if (!rotinas || !funcionarios || !eventuaisDoDia) return [];
@@ -1407,7 +1431,8 @@ export default function PaginaAcompanhamento() {
           epis={episDe(feitaPor.tarefa_id)}
           // Colegas da sede, em atividade e presentes no dia (o servidor confere de novo).
           colegas={(funcionarios ?? [])
-            .filter((f) => f.ativo !== false && f.id !== feitaPor.funcionario_id && !ausentes.has(f.id))
+            // Devolvida (de outra sede, sem cessão) não cobre ninguém aqui.
+            .filter((f) => f.ativo !== false && f.id !== feitaPor.funcionario_id && !ausentes.has(f.id) && !(f as FuncionarioNaAgenda).devolvida)
             .sort((a, b) => a.nome.localeCompare(b.nome))}
           // A mesma regra do servidor: o supervisor vê o que sai da medição antes de confirmar.
           remanejadas={(colegaId) =>

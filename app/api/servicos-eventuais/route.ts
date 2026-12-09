@@ -1,8 +1,11 @@
 import { comSessao, ok } from "@/lib/api";
+import { CATEGORIA_APOIO_OUTRO_SETOR, feriadoDoDia, jornadaDoDia } from "@/lib/calculations";
+import { ausenteEm } from "@/services/ausenciasService";
+import { noQuadro } from "@/lib/desligamento";
 import { getDataSource } from "@/lib/datasource";
-import { diasDoPeriodo } from "@/lib/dateUtils";
+import { agoraHHMM, diasDoPeriodo, hojeISO } from "@/lib/dateUtils";
 import { leituraCompleta, limitarSedeConsulta, podeAlterarSede, podeEscrever } from "@/lib/permissions";
-import { ErroPermissao } from "@/services/erros";
+import { ErroPermissao, ErroValidacao } from "@/services/erros";
 import { remanejarCriticasDeAusentes } from "@/services/centralDiaService";
 import {
   createServicoEventual,
@@ -43,12 +46,76 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   return comSessao(async (sessao) => {
     if (!podeEscrever(sessao)) throw new ErroPermissao();
-    const corpo = await req.json().catch(() => null);
-    if (!podeAlterarSede(sessao, corpo?.sede_id))
-      throw new ErroPermissao("Coordenadores só registram eventuais das sedes que operam.");
+    let corpo = await req.json().catch(() => null);
+    // Cessão (09/12/2026): quem opera a sede de DESTINO pede a pessoa de outra sede, sem aprovação.
+    // Nesse caminho o lançamento é montado aqui, campo a campo: do corpo só vêm a pessoa, a sede
+    // dela, as datas e a janela. A validação do serviço confere que a pessoa é dessa sede.
+    const destino = typeof corpo?.sede_destino_id === "string" ? corpo.sede_destino_id : "";
+    const pediuDeFora = !podeAlterarSede(sessao, corpo?.sede_id);
+    if (pediuDeFora) {
+      if (!destino || corpo?.libera_rota !== true || !podeAlterarSede(sessao, destino))
+        throw new ErroPermissao("Coordenadores só registram eventuais das sedes que operam.");
+      // Quem recebe não mexe no passado da outra sede (a ocupação e o realizado de lá).
+      if (typeof corpo.data !== "string" || corpo.data < hojeISO())
+        return ok({ erro: "A cessão começa hoje ou depois." }, 422);
+      const sedeDestino = await (await getDataSource()).obter("sedes", destino);
+      corpo = {
+        sede_id: corpo.sede_id,
+        funcionario_id: corpo.funcionario_id,
+        local_id: "",
+        categoria_id: CATEGORIA_APOIO_OUTRO_SETOR,
+        data: corpo.data,
+        tipo: "eventual",
+        descricao: `Cedido(a) para ${sedeDestino?.nome_sede ?? "outra sede"}`,
+        inicio: corpo.inicio,
+        fim: corpo.fim,
+        tempo_min: 0,
+        observacao: "",
+        exigencia: "nao_sei",
+        libera_rota: true,
+        sede_destino_id: destino,
+        ate: corpo.ate,
+      };
+    } else if (destino && sessao.perfil !== "administrador" && (typeof corpo?.data !== "string" || corpo.data < hojeISO())) {
+      // Cessão também pela origem: só de hoje em diante (a de dia passado ninguém desfaz).
+      return ok({ erro: "A cessão começa hoje ou depois." }, 422);
+    }
+    // ⚠️ Nem a hora que já passou hoje: a cessão das 07:00 pedida às 10:00 tirava da origem a manhã
+    // que a pessoa trabalhou lá — o "feito" dela deixava de passar (revisão de segurança, 09/12/2026).
+    if (destino && corpo.libera_rota === true && sessao.perfil !== "administrador" && corpo.data === hojeISO() && !(String(corpo.inicio ?? "") >= agoraHHMM()))
+      return ok({ erro: `A cessão de hoje começa a partir de agora (${agoraHHMM()}).` }, 422);
     // `ate`: só no empréstimo, um lançamento por dia de trabalho (23/11/2026).
     const { ate, ...dados } = corpo ?? {};
+    // De fora, quem não existe, é de outra sede ou sai do quadro até o fim do período responde igual,
+    // ANTES do período: o diasDoLancamento recusava os dois com textos e códigos diferentes.
+    const pessoa = pediuDeFora ? await (await getDataSource()).obter("funcionarios", String(dados.funcionario_id ?? "")) : null;
+    if (pediuDeFora && (!pessoa || pessoa.sede_id !== dados.sede_id || !noQuadro(pessoa, typeof ate === "string" && ate > dados.data ? ate : dados.data)))
+      throw new ErroValidacao([{ nivel: "erro", codigo: "FUNC_INEXISTENTE", mensagem: "Escolha a pessoa." }]);
     const dias = await diasDoLancamento(dados, ate);
+    // Quem pede de fora não sabe a escala, as ausências nem o horário da pessoa: o servidor confere
+    // cada dia — que ela trabalha, não está ausente e a janela cabe na jornada dela (auditoria,
+    // 09/12/2026: o pedido de um dia só aceitava domingo, atestado e 18h–22h de quem sai às 16h).
+    // ⚠️ A resposta não pode virar consulta de ausência da rede (revisão de segurança, 09/12/2026):
+    // primeiro o horário (que não depende de ausência), e só então a disponibilidade, sem dizer o
+    // motivo nem — em vários dias — a data. Fora do quadro responde igual a quem não existe.
+    if (pediuDeFora && pessoa) {
+      const feriados = await (await getDataSource()).listar("feriados");
+      const jornadas = dias.map((dia) => jornadaDoDia(pessoa, dia));
+      const fora = jornadas.find((j) => j.trabalha && (dados.inicio < j.entrada || dados.fim > j.saida));
+      if (fora) return ok({ erro: `A janela precisa caber no horário de ${pessoa.nome} (${fora.entrada}–${fora.saida}).` }, 422);
+      for (const [i, dia] of dias.entries())
+        if (!jornadas[i].trabalha || feriadoDoDia(feriados, pessoa.sede_id, dia) || (await ausenteEm(pessoa.id, dia)))
+          return ok({ erro: dias.length > 1 ? `${pessoa.nome} não está disponível em algum dos dias.` : `${pessoa.nome} não está disponível nesse dia.` }, 422);
+    }
+    // Empréstimo de vários dias: a sobreposição é conferida em TODOS antes de gravar o primeiro —
+    // senão o 3º dia já emprestado recusava depois de os dois primeiros estarem salvos.
+    if (dados.libera_rota === true && dias.length > 1) {
+      const dela = await (await getDataSource()).consultar("servicos_eventuais", [
+        { campo: "funcionario_id", op: "==", valor: String(dados.funcionario_id ?? "") },
+      ]);
+      if (dela.some((e) => e.libera_rota === true && dias.includes(e.data) && e.inicio < dados.fim && dados.inicio < e.fim))
+        return ok({ erro: "Essa pessoa já está emprestada nesse horário em algum dos dias." }, 422);
+    }
     const criados = [];
     for (const data of dias) criados.push(await createServicoEventual({ ...dados, data, supervisor_id: sessao.id }, sessao.email));
     // Empréstimo: as críticas que caem na janela passam sozinhas, como na falta. Uma falha aqui
@@ -68,6 +135,7 @@ export async function POST(req: Request) {
           console.error("Empréstimo: remanejo automático falhou", data, e instanceof Error ? e.name : "");
         }
       }
-    return ok({ ...criados[0], dias: criados.length, remanejos }, 201);
+    // Quem pediu de fora não lê nomes nem tarefas da sede que cedeu: só quantas passaram.
+    return ok({ ...criados[0], dias: criados.length, remanejos: pediuDeFora ? [] : remanejos, remanejadas_na_origem: remanejos.length }, 201);
   });
 }

@@ -19,9 +19,10 @@ import type {
   Tarefa,
 } from "@/types";
 import { noQuadro } from "@/lib/desligamento";
-import { blocosNoEmprestimo } from "@/lib/emprestimo";
+import { blocosNoEmprestimo, cessaoQueCobre } from "@/lib/emprestimo";
 import { podeAlterarSede, podeRegistrarRealizado, type SessaoUsuario } from "@/lib/permissions";
 import { ausenteEm } from "./ausenciasService";
+import { emprestimosDaPessoaNoDia } from "./cessaoService";
 import { ErroPermissao, ErroValidacao } from "./erros";
 import { resolverParametros } from "./parametrosService";
 import { getRotinasByData, updateRotina } from "./rotinasService";
@@ -32,12 +33,24 @@ import { getServicosEventuais } from "./servicosEventuaisService";
  * eventuais DA PESSOA no dia (duas igualdades: sem índice composto), não o dia da rede inteira —
  * roda a cada "feita" registrada uma a uma.
  */
-async function noHorarioDoEmprestimo(rotina: Pick<RotinaPlanejada, "id" | "funcionario_id" | "data" | "inicio_planejado" | "fim_planejado">): Promise<boolean> {
+// Com a sede: o bloco da sede que RECEBEU a cessão é o trabalho dela lá, não "horário emprestado".
+async function noHorarioDoEmprestimo(rotina: Pick<RotinaPlanejada, "id" | "funcionario_id" | "data" | "inicio_planejado" | "fim_planejado" | "sede_id">): Promise<boolean> {
   const dela = await (await getDataSource()).consultar("servicos_eventuais", [
     { campo: "funcionario_id", op: "==", valor: rotina.funcionario_id },
     { campo: "data", op: "==", valor: rotina.data },
   ]);
   return blocosNoEmprestimo([rotina], dela).has(rotina.id);
+}
+
+/**
+ * Bloco desta sede no nome de quem é de OUTRA sede sem cessão cobrindo o horário inteiro: foi
+ * devolvida, tomada de volta, ou a cessão acabou antes (09/12/2026). Não é dela para fechar como
+ * feito — sem isto, o bloco que sobrou depois de "Tomar de volta" virava realizado falso.
+ */
+async function deForaSemCessao(rotina: Pick<RotinaPlanejada, "funcionario_id" | "sede_id" | "data" | "inicio_planejado" | "fim_planejado">): Promise<boolean> {
+  const f = await (await getDataSource()).obter("funcionarios", rotina.funcionario_id);
+  if (!f || f.sede_id === rotina.sede_id) return false;
+  return !cessaoQueCobre(await emprestimosDaPessoaNoDia(f, rotina.data), f.id, rotina.sede_id, rotina.data, rotina.inicio_planejado, rotina.fim_planejado);
 }
 
 /** O que o supervisor (perfil de chão) registra: feita ou não, e como foi feita. */
@@ -151,6 +164,15 @@ export async function confirmarDiaComoPlanejado(
   // Empréstimo (23/11/2026): o bloco do horário em que a pessoa estava em outra unidade não é
   // dela para fechar como feito — conta com os de quem faltou ("Feita por…" ou "Não feita").
   const noEmprestimo = blocosNoEmprestimo(rotinas, eventuais);
+  // Cessão (09/12/2026): bloco de quem é de outra sede só fecha com a cessão cobrindo o horário. Uma
+  // leitura da ficha por pessoa do dia; a das cessões, só para quem é de fora.
+  const fichas = await Promise.all(funcsDoDia.map((id) => ds.obter("funcionarios", id)));
+  for (const f of fichas) {
+    if (!f || f.sede_id === opts.sedeId) continue;
+    const dela = await emprestimosDaPessoaNoDia(f, opts.data);
+    for (const r of abertas)
+      if (r.funcionario_id === f.id && !cessaoQueCobre(dela, f.id, opts.sedeId, opts.data, r.inicio_planejado, r.fim_planejado)) noEmprestimo.add(r.id);
+  }
 
   // Só o que já terminou. Três casos, e juntar dois deles era um bug: com
   // `data >= hoje`, um dia FUTURO usava a hora de agora como limite e confirmava
@@ -433,6 +455,14 @@ export async function registrarExecucao(
   // Feita, no nome de quem estava emprestado(a) naquele horário, seria realizado falso: quem fez
   // foi outra pessoa ("Feita por…") ou ninguém ("Não feita"). Vale para todo perfil, inclusive para
   // chamada direta à API (auditoria, 23/11/2026). O supervisor recebe só o sim/não `libera_rota`.
+  if (novoStatus === "realizada" && !opcoes.emprestimoConferido && opcoes.perfil !== "administrador" && (await deForaSemCessao(rotina)))
+    throw new ErroValidacao([
+      {
+        nivel: "erro",
+        codigo: "FORA_DA_CESSAO",
+        mensagem: "Esta tarefa está com alguém de outra sede que não está cedido(a) a esta nesse horário. Use “Feita por…” para dizer quem fez, ou “Não feita”.",
+      },
+    ]);
   if (novoStatus === "realizada" && !opcoes.emprestimoConferido && (await noHorarioDoEmprestimo(rotina)))
     throw new ErroValidacao([
       {
@@ -613,14 +643,20 @@ export async function registrarFeitaPor(
   if (epis.length > 0 && !declaroEpi)
     throw recusa("EPI_EXIGE_CONFIRMACAO", `Esta tarefa exige EPI: confirme a declaração (${epis.join(", ")}).`);
   const faltou = !!(await ausenteEm(rotina.funcionario_id, rotina.data));
-  if (!faltou && !(await noHorarioDoEmprestimo(rotina)))
+  const devolvido = !faltou && (await deForaSemCessao(rotina));
+  if (!faltou && !devolvido && !(await noHorarioDoEmprestimo(rotina)))
     throw recusa("FEITA_POR_SEM_AUSENCIA", "Só a tarefa de quem está ausente, ou emprestado(a) naquele horário, pode ser marcada como feita por outra pessoa.");
   // O texto que fica no bloco e nas cedidas diz o motivo de verdade (23/11/2026).
-  const motivoDoTitular = faltou ? "ausente" : "emprestado(a) a outra unidade";
+  const motivoDoTitular = faltou ? "ausente" : devolvido ? "não estava mais cedido(a) a esta sede" : "emprestado(a) a outra unidade";
 
   const colega = await ds.obter("funcionarios", colegaId);
+  // De outra sede, só quem está cedido(a) a esta no horário inteiro do bloco (09/12/2026).
+  const colegaCedido =
+    !!colega &&
+    colega.sede_id !== rotina.sede_id &&
+    !!cessaoQueCobre(await emprestimosDaPessoaNoDia(colega, rotina.data), colega.id, rotina.sede_id, rotina.data, rotina.inicio_planejado, rotina.fim_planejado);
   // Uma mensagem só para "não existe" e "é de outra sede": não revela ids alheios.
-  if (!colega || colega.sede_id !== rotina.sede_id || colega.id === rotina.funcionario_id || !noQuadro(colega, rotina.data))
+  if (!colega || (colega.sede_id !== rotina.sede_id && !colegaCedido) || colega.id === rotina.funcionario_id || !noQuadro(colega, rotina.data))
     throw recusa("FEITA_POR_COLEGA_INVALIDO", "Escolha um colega da mesma sede, em atividade.");
   // Antes do `updateRotina`: a mensagem de ausência dele cita o TIPO (atestado…).
   if (await ausenteEm(colega.id, rotina.data))

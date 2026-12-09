@@ -42,4 +42,11 @@ export interface ServicoEventual extends Auditoria {
    * como apoio (a atividade adicional já soma). Só com "Apoio a outro setor" e com início e fim.
    */
   libera_rota?: boolean;
+  /**
+   * Cessão (09/12/2026): o empréstimo vai para esta sede do Orkestria, e a pessoa passa a
+   * receber tarefas dela na janela. Quem opera a sede de destino pode pedir (sem aprovação) e
+   * devolver; quem opera a de origem (`sede_id`) é avisado e pode tomar de volta. Vazio = o
+   * empréstimo antigo, com o destino só no texto.
+   */
+  sede_destino_id?: string;
 }

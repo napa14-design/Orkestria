@@ -2,6 +2,7 @@ import { exigenciaValida } from "@/lib/atividadeAdicional";
 import { CATEGORIA_APOIO_OUTRO_SETOR, feriadoDoDia, horaValida, jornadaDoDia, MAX_MINUTOS_EVENTUAL, minutosDoEventual } from "@/lib/calculations";
 import { agoraISO, getDataSource, novoId } from "@/lib/datasource";
 import { dataReal, somarDias } from "@/lib/dateUtils";
+import { noQuadro } from "@/lib/desligamento";
 import type { ServicoEventual } from "@/types";
 import { ErroValidacao } from "./erros";
 
@@ -17,7 +18,7 @@ type DadosEventual = Omit<
 function soCamposDoEventual<T extends Partial<DadosEventual>>(corpo: T): T {
   if (!corpo || typeof corpo !== "object" || Array.isArray(corpo))
     throw new ErroValidacao([{ nivel: "erro", codigo: "CORPO_INVALIDO", mensagem: "Lançamento inválido." }]);
-  const CAMPOS = ["sede_id", "funcionario_id", "local_id", "categoria_id", "data", "tipo", "descricao", "inicio", "fim", "tempo_min", "observacao", "supervisor_id", "exigencia", "libera_rota"] as const;
+  const CAMPOS = ["sede_id", "funcionario_id", "local_id", "categoria_id", "data", "tipo", "descricao", "inicio", "fim", "tempo_min", "observacao", "supervisor_id", "exigencia", "libera_rota", "sede_destino_id"] as const;
   return Object.fromEntries(CAMPOS.filter((c) => c in corpo).map((c) => [c, corpo[c]])) as T;
 }
 
@@ -39,6 +40,11 @@ function validar(dados: Partial<DadosEventual>, exigeTipo = false) {
     (dados.categoria_id !== CATEGORIA_APOIO_OUTRO_SETOR || !dados.funcionario_id || !horaValida(dados.inicio ?? "") || !horaValida(dados.fim ?? "") || !((dados.fim ?? "") > (dados.inicio ?? "")))
   )
     erros.push({ nivel: "erro" as const, codigo: "EMPRESTIMO_SEM_HORARIO", mensagem: "Empréstimo precisa de pessoa, início e fim (Apoio a outro setor)." });
+  // Cessão: só no empréstimo, para outra sede. É ela que abre a agenda do destino à pessoa.
+  if (dados.sede_destino_id != null && dados.sede_destino_id !== "") {
+    if (typeof dados.sede_destino_id !== "string" || dados.libera_rota !== true || dados.sede_destino_id === dados.sede_id)
+      erros.push({ nivel: "erro" as const, codigo: "CESSAO_INVALIDA", mensagem: "A cessão é um empréstimo para outra sede." });
+  }
   if (!dados.sede_id) erros.push({ nivel: "erro" as const, codigo: "SEM_SEDE", mensagem: "Informe a sede." });
   // Id que não é texto derruba o `doc()` do Firestore: viraria 500 em vez de recusa.
   if ([dados.sede_id, dados.funcionario_id, dados.local_id, dados.categoria_id, dados.supervisor_id].some((v) => v != null && typeof v !== "string"))
@@ -72,17 +78,24 @@ function validar(dados: Partial<DadosEventual>, exigeTipo = false) {
 
 async function validarVinculos(dados: DadosEventual): Promise<void> {
   const ds = await getDataSource();
-  const [sede, funcionario, local, categoria] = await Promise.all([
+  const [sede, funcionario, local, categoria, destino] = await Promise.all([
     ds.obter("sedes", dados.sede_id),
     dados.funcionario_id ? ds.obter("funcionarios", dados.funcionario_id) : Promise.resolve(null),
     dados.local_id ? ds.obter("locais", dados.local_id) : Promise.resolve(null),
     dados.categoria_id ? ds.obter("categorias", dados.categoria_id) : Promise.resolve(null),
+    dados.sede_destino_id ? ds.obter("sedes", dados.sede_destino_id) : Promise.resolve(null),
   ]);
   const erros = [];
   if (!sede)
     erros.push({ nivel: "erro" as const, codigo: "SEDE_INEXISTENTE", mensagem: "Sede informada não existe." });
+  if (dados.sede_destino_id && !destino)
+    erros.push({ nivel: "erro" as const, codigo: "SEDE_INEXISTENTE", mensagem: "Sede de destino não existe." });
+  // Pessoa fora do quadro no dia não é cedida: ela não aparece em agenda nenhuma. Mesma mensagem da
+  // pessoa que não existe: quem pede é de outra sede e não fica sabendo do desligamento.
+  if (dados.sede_destino_id && funcionario && !noQuadro(funcionario, String(dados.data ?? "")))
+    erros.push({ nivel: "erro" as const, codigo: "FUNC_INEXISTENTE", mensagem: "Escolha a pessoa." });
   if (dados.funcionario_id && !funcionario)
-    erros.push({ nivel: "erro" as const, codigo: "FUNC_INEXISTENTE", mensagem: "Funcionário não existe." });
+    erros.push({ nivel: "erro" as const, codigo: "FUNC_INEXISTENTE", mensagem: dados.sede_destino_id ? "Escolha a pessoa." : "Funcionário não existe." });
   else if (funcionario && funcionario.sede_id !== dados.sede_id)
     erros.push({ nivel: "erro" as const, codigo: "FUNC_OUTRA_SEDE", mensagem: "Funcionário não pertence à sede informada." });
   if (dados.local_id && !local)
@@ -147,6 +160,14 @@ export async function createServicoEventual(
   validar(dados, true);
   await validarVinculos(dados);
   const ds = await getDataSource();
+  // A mesma pessoa não vai para dois lugares na mesma hora: com duas cessões sobrepostas, as
+  // duas sedes contariam com ela.
+  if (dados.libera_rota === true) {
+    const doDia = (await ds.consultar("servicos_eventuais", [{ campo: "funcionario_id", op: "==", valor: dados.funcionario_id }]))
+      .filter((e) => e.libera_rota === true && e.data === dados.data);
+    if (doDia.some((e) => e.inicio < dados.fim && dados.inicio < e.fim))
+      throw new ErroValidacao([{ nivel: "erro", codigo: "EMPRESTIMO_SOBREPOSTO", mensagem: "Essa pessoa já está emprestada nesse horário." }]);
+  }
   const agora = agoraISO();
   return ds.criar("servicos_eventuais", {
     ...dados,
@@ -167,7 +188,8 @@ export async function updateServicoEventual(
   autor: string,
 ): Promise<ServicoEventual> {
   // `supervisor_id` é de quem registrou: a rota o define na criação, e editar não muda.
-  const { supervisor_id: _registrouQuem, ...mudancas } = soCamposDoEventual(corpo);
+  // O destino da cessão também não muda: editar não pode mandar a pessoa para uma sede que não pediu.
+  const { supervisor_id: _registrouQuem, sede_destino_id: _destino, ...mudancas } = soCamposDoEventual(corpo);
   const ds = await getDataSource();
   const atual = await ds.obter("servicos_eventuais", id);
   if (!atual) throw new Error("Registro não encontrado.");
@@ -180,6 +202,16 @@ export async function updateServicoEventual(
       (mudancas.categoria_id !== undefined && mudancas.categoria_id !== atual.categoria_id),
   );
   await validarVinculos(destino);
+  // Cessão: trocar a pessoa daria à outra sede alguém que ela não pediu. Exclua e peça de novo.
+  if (atual.sede_destino_id && mudancas.funcionario_id !== undefined && mudancas.funcionario_id !== atual.funcionario_id)
+    throw new ErroValidacao([{ nivel: "erro", codigo: "CESSAO_INVALIDA", mensagem: "A pessoa da cessão não se troca: exclua e lance de novo." }]);
+  // A mesma trava do lançamento: editar não põe a pessoa em dois empréstimos ao mesmo tempo.
+  if (destino.libera_rota === true && destino.funcionario_id) {
+    const doDia = (await ds.consultar("servicos_eventuais", [{ campo: "funcionario_id", op: "==", valor: destino.funcionario_id }]))
+      .filter((e) => e.id !== id && e.libera_rota === true && e.data === destino.data);
+    if (doDia.some((e) => e.inicio < destino.fim && destino.inicio < e.fim))
+      throw new ErroValidacao([{ nivel: "erro", codigo: "EMPRESTIMO_SOBREPOSTO", mensagem: "Essa pessoa já está emprestada nesse horário." }]);
+  }
   return ds.atualizar("servicos_eventuais", id, {
     ...mudancas,
     tempo_min: Math.round(minutosDoEventual(destino)),

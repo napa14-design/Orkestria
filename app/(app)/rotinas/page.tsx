@@ -16,6 +16,7 @@ import AjudaAgenda from "@/components/agenda/AjudaAgenda";
 import AlertPanel from "@/components/agenda/AlertPanel";
 import BarraPassosDoDia from "@/components/agenda/BarraPassosDoDia";
 import CoberturaPanel from "@/components/agenda/CoberturaPanel";
+import AvisoCessoes from "@/components/agenda/AvisoCessoes";
 import AvisosRemanejo from "@/components/AvisosRemanejo";
 import { avisosDeRemanejo } from "@/lib/remanejoAuto";
 import FiltersBar from "@/components/agenda/FiltersBar";
@@ -44,6 +45,7 @@ import {
 import { apiDelete, apiPost, apiPut, ErroApi } from "@/lib/clientApi";
 import { formatarDataBR, hhmmParaMin, hojeISO, minParaHHMM } from "@/lib/dateUtils";
 import { noQuadro } from "@/lib/desligamento";
+import { blocoCobertoPorCedida, type FuncionarioNaAgenda } from "@/lib/emprestimo";
 import { podeEscrever } from "@/lib/permissions";
 import { podeAutorizar, temErro, validarAlocacao } from "@/lib/validations";
 import { useRotinaData } from "./useRotinaData";
@@ -119,6 +121,7 @@ export default function PaginaRotinas() {
     ausencias,
     ausenciasSemana,
     ausentesMap,
+    cedidasDoDia,
     fonteRepetir,
     nFaltas,
     faltamRegistrar,
@@ -878,6 +881,19 @@ export default function PaginaRotinas() {
         somenteLeitura={somenteLeitura}
       />
 
+      {modo === "dia" && (
+        <AvisoCessoes
+          data={data}
+          eventuais={eventuais ?? []}
+          funcionarios={funcionarios ?? []}
+          sedes={sedes ?? []}
+          podeMexer={!!sessao && podeEscrever(sessao)}
+          aoMudar={() => {
+            void mutateRotinas();
+            void mutateEventuais();
+          }}
+        />
+      )}
       {modo === "dia" && (temRotinas || nFaltas > 0) ? (
         <BarraPassosDoDia
           sedeId={sedeId}
@@ -1033,6 +1049,10 @@ export default function PaginaRotinas() {
             funcionarios={equipeDoDia}
             ausencias={ausentesMap}
             rotinas={rotinas ?? []}
+            // Tomada de volta no meio do dia: a coluna vira ausente, mas o que ficou dentro da janela
+            // ela fez aqui — não é órfã (remanejar daria "feito" no nome de quem não fez; auditoria).
+            // Só as órfãs: o painel usa a lista inteira para o livre e o choque dos candidatos.
+            naoOrfa={(r) => blocoCobertoPorCedida(r, cedidasDoDia)}
             tarefas={tarefas ?? []}
             locais={locais ?? []}
             requisitos={requisitos ?? []}
@@ -1164,7 +1184,8 @@ export default function PaginaRotinas() {
 
       <TrocarTarefas
         de={equipeDoDia.find((f) => f.id === trocaDe) ?? null}
-        colegas={equipeDoDia.filter((f) => f.id !== trocaDe && !ausentesMap.has(f.id))}
+        // Cedida (de outra sede) fica fora da troca: a troca é entre gente da equipe daqui.
+        colegas={equipeDoDia.filter((f) => f.id !== trocaDe && !ausentesMap.has(f.id) && !(f as FuncionarioNaAgenda).cedida)}
         data={data}
         sedeId={sedeId}
         aoFechar={() => setTrocaDe(null)}

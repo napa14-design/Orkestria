@@ -188,6 +188,47 @@ e feriado), até 31 dias. Não é ausência: não entra em Ausências.
 - Editar ou apagar o lançamento depois **não desfaz** o que já foi remanejado; o "Repetir o dia"
   copia para o horário sem remanejar (a Central aponta).
 
+#### Cessão a outra sede (09/12/2026)
+
+O empréstimo para uma **sede do sistema** (`sede_destino_id`) é uma **cessão**: além de sair da rota
+da origem, a pessoa **entra na agenda do destino** na janela e recebe tarefa lá. Pedido da coordenação
+da UniBenfica (metade da equipe de férias). Decisão do dono: quem opera o destino **pede e já fica**
+com a pessoa, sem aprovação; a origem é **avisada** e pode **tomar de volta**.
+
+- **Pedir:** Remanejo entre sedes › "Pedir de outra sede" (coordenador ou administrador do destino).
+  A lista da outra sede traz só nome e horário (`/api/cessoes/candidatos`); a das sedes vem da rede
+  inteira, só id e nome (`/api/cessoes/sedes`). O lançamento é montado no servidor, campo a campo, e
+  fica gravado na sede de **origem**. Só de hoje em diante, e o servidor confere cada dia: a pessoa
+  trabalha (escala e feriado), não está ausente e a janela cabe na jornada dela — sem dizer o motivo e,
+  em vários dias, sem dizer qual (o horário é conferido antes da ausência, para a recusa não virar
+  consulta de faltas). Pela origem, cessão também só de hoje em diante; e a de hoje, pelos dois lados,
+  só a partir da hora de agora (a janela começando antes tirava da origem a manhã já trabalhada lá). O
+  administrador apaga a passada lançada por engano.
+- **Agenda do destino:** a pessoa aparece no dia como uma cópia mínima do cadastro, com a **jornada =
+  janela** e só as pausas que caem nela (`copiaDaCedida`), mais o aviso "está cedido(a) a esta sede" com
+  **Devolver**. Tarefa só com o bloco **inteiro** dentro da janela (`FORA_DA_CESSAO`, que o "autorizar"
+  não solta). Os blocos dela na origem que caem na janela não chocam com os do destino.
+- **Agenda da origem:** aviso "está cedido(a) para X" com **Tomar de volta**. Os dois botões encerram
+  só aquele dia; a cessão de hoje que já começou é **cortada na hora de agora** (o que ela fez lá fica),
+  e a que já terminou não muda. Dia passado não se devolve. O "Excluir" direto do lançamento segue a
+  mesma regra (corta a de hoje, recusa a que terminou), e cessão já começada não se edita: apagar a
+  manhã liberava "feita" falso na origem.
+- **Depois de tomada de volta:** o bloco que ficou no destino — inclusive o depois do corte, quando ela
+  foi tomada de volta no meio da janela — aparece na coluna "Não está mais cedido(a)" e entra na
+  **Cobertura de ausência**; no Acompanhamento, ganha "Feita por…". O que ela fez dentro da janela não
+  vai para a Cobertura. Ninguém fecha esse bloco como feito no nome dela
+  (`FORA_DA_CESSAO`, inclusive no "Fechar o dia"); o "Feita por…" aceita.
+- **Realizado no destino:** dentro da janela, o feito dela vale (o `EMPRESTIMO_NO_HORARIO` não se aplica
+  à sede que recebeu), e o "Feita por…" aceita a cedida como colega.
+- **Não leva a pessoa adiante:** "Repetir o dia" não copia quem é de outra sede, e "aplicar modelo" só a
+  põe na data em que houver cessão.
+- **Vale enquanto ela é da sede que cedeu e está no quadro:** cessão de quem foi transferido(a) ou
+  desligado(a) depois não autoriza nada. As mensagens para a outra sede não dizem o tipo de ausência nem o
+  desligamento ("não está disponível", "Escolha a pessoa.").
+- **Limites conhecidos:** a visão da semana não mostra as cedidas; "Trocar tarefas" é só entre a equipe
+  da sede; o que foi remanejado na origem não volta sozinho; o administrador segue podendo remanejar entre
+  sedes sem cessão, como antes.
+
 ### Remanejos do dia (24/11/2026)
 
 Botão na agenda e no Acompanhamento (administrador, coordenador e gerência; o supervisor não): para

@@ -522,6 +522,9 @@ export async function aplicarModelo(
           },
           supervisorId,
           idMaterializacao(data, item.funcionario_id, item.tarefa_id, item.inicio_planejado),
+          // Pessoa de outra sede no modelo (estava cedida quando ele foi salvo): só com cessão na
+          // data aplicada. Sem isto, o modelo eternizava a cessão (revisão de segurança, 09/12/2026).
+          { cessaoObrigatoria: true },
         );
         resultado.criadas++;
       } catch (e) {

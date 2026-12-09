@@ -317,6 +317,7 @@ ocupação (ver docs/03 › Serviço eventual na ocupação).
 | observacao, supervisor_id, auditoria | | |
 | exigencia | enum | atendimento · organizacao · manutencao (19/11/2026) · cargas · nao_sei — obrigatório ao lançar "Apoio a outro setor" (18/11/2026); "" = não classificado |
 | libera_rota | boolean | empréstimo a outra unidade (23/11/2026): a pessoa sai da rota no horário; só com "Apoio a outro setor", pessoa, início e fim |
+| sede_destino_id | string | **cessão** (09/12/2026): o empréstimo é para esta sede do sistema, e a pessoa aparece na agenda de lá na janela. Só com `libera_rota`, diferente de `sede_id`; não muda depois de gravado. Consultado por igualdade (índice automático) |
 
 ### ausencias
 Faltas, atestados, férias e folgas. Durante a ausência a agenda do funcionário

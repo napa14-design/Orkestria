@@ -7,6 +7,76 @@
 
 ---
 
+## 2026-12-09 — Cessão entre sedes: o destino pede a pessoa, a origem é avisada e pode tomar de volta
+
+Pedido da coordenação de uma unidade pequena com metade da equipe de férias: precisava passar tarefas para gente do
+colégio vizinho, e só o administrador cruzava sedes. Decisão do dono: quem opera a sede que precisa **pede e já fica**
+com a pessoa (sem aprovação); a sede de origem vê um aviso na agenda e pode **tomar de volta**.
+
+O dado é o empréstimo que já existia (eventual "Apoio a outro setor" com `libera_rota`, gravado na origem) com a coluna
+nova `sede_destino_id`. Na origem nada muda: a pessoa sai da rota na janela e as críticas passam sozinhas. No destino ela
+aparece no dia como cópia mínima do cadastro (jornada = janela, pausas cortadas nela) e recebe tarefa só com o bloco
+inteiro na janela. Regras completas em `docs/03` ("Cessão a outra sede").
+
+- **Telas:** Remanejo entre sedes ganhou "Pedir de outra sede" (no mesmo formulário do empréstimo) e a lista "Cedidas a
+  esta sede" com **Devolver**; o "Excluir" do empréstimo vira **Tomar de volta**. Na agenda, uma linha de aviso nos dois
+  lados, com o botão; vale só o dia, e hoje corta na hora de agora. Emprestar para uma sede do sistema também vira cessão.
+- **Depois de tomada de volta,** o bloco que ficou no destino aparece na coluna "Não está mais cedido(a)" e vai para a
+  Cobertura de ausência; ninguém o fecha como feito no nome dela (`FORA_DA_CESSAO`, também no "Fechar o dia").
+- **Caminhos laterais fechados** (revisão de segurança antes de codar): "Repetir o dia" não copia quem é de outra sede;
+  "aplicar modelo" só põe a pessoa na data com cessão; a cessão vale só enquanto a pessoa é da sede que cedeu e está no
+  quadro; mensagens para a outra sede não dizem o tipo da ausência nem o desligamento; o destino não mexe no passado; o
+  pedido de vários dias confere todos antes de gravar o primeiro; a pessoa e o destino da cessão não se editam.
+- **Leitura:** o "Fechar o dia" passou a ler a ficha de cada pessoa com bloco aberto no dia (uma leitura por pessoa) para
+  saber quem é de fora.
+- **Limites:** a visão da semana não mostra as cedidas; "Trocar tarefas" é só entre a equipe da sede; o remanejado na
+  origem não volta sozinho; o administrador segue remanejando entre sedes sem cessão.
+
+Portão da doutrina:
+1. Elimina o pedido ao administrador e o remanejo que só ele fazia, bloco a bloco.
+2. É operação.
+3. Um pedido no lugar de uma troca de mensagens e N arrastos do administrador.
+4. Some sozinho: o aviso e a coluna só existem no dia com cessão gravada.
+5. O caminho básico é um formulário, sem atalho.
+6. Derivado do dado que já existia (o empréstimo); a coluna nova é só o destino.
+
+Revisões da primeira versão: auditor **reprovou** e segurança **bloqueou**, corrigido antes de subir. O coordenador de
+uma sede só não tinha de onde pedir (a lista de sedes era a do escopo dele: rota nova `/api/cessoes/sedes`, só id e
+nome); o "Excluir" da lista apagava a cessão de hoje inteira e liberava "feita" falso na origem (agora corta ou recusa,
+como o "Tomar de volta"); tomada de volta no meio da janela deixava o bloco depois do corte fora da cobertura
+(`equipeComCessoes`); o Acompanhamento não oferecia "Feita por…" ao bloco devolvido; o pedido de um dia não conferia
+escala, ausência nem horário; o código do erro ainda distinguia desligada de inexistente; o requisito vencido mostrava a
+validade da qualificação à outra sede; e as consultas por pessoa passaram a filtrar a data.
+
+Segunda rodada (segurança bloqueou de novo, auditor reprovou de novo, os dois por efeito das correções): a conferência do
+pedido virou consulta silenciosa de ausência da rede — agora confere o horário antes da ausência e, em vários dias, recusa
+sem dizer a data; desligada responde igual a inexistente também em dia sem expediente; mover a cessão para hoje cedo pelo
+PUT e lançar pela origem com data passada são recusados (o administrador apaga a passada lançada por engano). E a tomada
+de volta no meio do dia mandava para a Cobertura também o bloco que ela já fez dentro da janela: a Cobertura agora só
+recebe o que a janela não cobre (conferido na tela, cortando às 17h uma cessão das 16h às 21h30).
+
+Terceira rodada: cessão de hoje só a partir da hora de agora (pedida às 10h das 7h às 11h30, tirava da origem a manhã
+que ela trabalhou lá), exceto para o administrador; no pedido de vários dias a pessoa é conferida antes do período
+(desligada e inexistente respondiam diferente); o administrador que exclui cessão de hoje já terminada apaga, em vez de
+esticá-la até agora; e o filtro da Cobertura vale só para as órfãs (o painel segue vendo o dia inteiro ao sugerir quem
+está livre).
+
+Versão final: segurança **libera com ressalvas** e auditor **aprova com ressalvas** (4ª rodada). Contrato do DataSource
+rodado também contra o emulador do Firestore. Riscos aceitos, documentados aqui: qualquer coordenador vê nome e horário
+das pessoas de outra sede ao pedir (sem registro dessa leitura); o pedido do destino remaneja as críticas na origem, e
+"Tomar de volta" não desfaz; a origem pode agendar a pessoa dentro da janela cedida sem alerta; sem transação entre dois
+pedidos simultâneos. Ficam por fazer: visão da semana sem as cedidas; cessão de vários dias pedida hoje começa todos os
+dias na hora de agora (pedir hoje e amanhã-em-diante separados); duas cessões no dia mostram só a 1ª janela no aviso.
+
+Testes: `testes/cessao.test.ts` (65 casos: os de ataque da revisão de segurança, de A a E, e os das revisões). Cada trava
+foi desligada uma a uma, e o teste dela falhou. Tela conferida no papel de coordenador (pedido, aviso na origem com o nome
+do destino, tomar de volta, cobertura no destino).
+
+Arquivos: `services/cessaoService.ts` (novo), `app/api/cessoes/{candidatos,recebidos,encerrar}`, `lib/emprestimo.ts`,
+`lib/schema.ts`, `types/ServicoEventual.ts`, `services/{servicosEventuais,rotinas,execucoes,modelos}Service.ts`, `app/api/cessoes/sedes`, rotas de
+`servicos-eventuais` e `rotinas`, `components/EmprestimosEntreSedes.tsx`, `components/agenda/AvisoCessoes.tsx`,
+`app/(app)/rotinas/{page.tsx,useRotinaData.ts}`, `app/(app)/acompanhamento/page.tsx`, `docs/02`, `docs/03`.
+
 ## 2026-12-08 — Agenda: quem está ausente mostra o dia em que volta
 
 Pedido da coordenação: no dia gerado, a coluna de quem está de férias dizia só "Férias", e para saber quando a

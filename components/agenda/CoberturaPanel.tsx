@@ -30,7 +30,10 @@ export default function CoberturaPanel({
   qualificacoes,
   parametros,
   aoMover,
+  naoOrfa,
 }: {
+  /** Bloco de quem está ausente que mesmo assim não é órfão (o feito na janela de uma cessão). */
+  naoOrfa?: (r: RotinaPlanejada) => boolean;
   funcionarios: Funcionario[];
   /** funcionario_id → rótulo da ausência. */
   ausencias: Map<string, string>;
@@ -67,10 +70,11 @@ export default function CoberturaPanel({
         .filter(
           (r) =>
             ausencias.has(r.funcionario_id) &&
-            (r.status === "planejada" || r.status === "pendente"),
+            (r.status === "planejada" || r.status === "pendente") &&
+            !naoOrfa?.(r),
         )
         .sort((a, b) => a.inicio_planejado.localeCompare(b.inicio_planejado)),
-    [rotinas, ausencias],
+    [rotinas, ausencias, naoOrfa],
   );
 
   const livrePorPessoa = useMemo(

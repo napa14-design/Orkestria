@@ -20,8 +20,10 @@ import { formatarDataBR, hhmmParaMin, minParaHHMM, rotularDiasSemana, somarDias 
 import { CODIGOS_AUTORIZAVEIS, temErro, validarAlocacao, validarRotina } from "@/lib/validations";
 import { resumirProblemas, validarDia, type ProblemaDoDia } from "@/lib/validacaoDoDia";
 import type { AlertaValidacao, Funcionario, RotinaPlanejada, StatusRotina } from "@/types";
+import { cessaoQueCobre } from "@/lib/emprestimo";
 import { ausenteEm } from "./ausenciasService";
-import { ErroConflito, ErroValidacao } from "./erros";
+import { copiaDaCedida, emprestimosDaPessoaNoDia } from "./cessaoService";
+import { ErroConflito, ErroPermissao, ErroValidacao } from "./erros";
 import { resolverParametros } from "./parametrosService";
 import { mapaFatorDoTipo } from "./tiposLocalService";
 import { getQualificacoesDoFuncionario } from "./qualificacoesService";
@@ -36,17 +38,31 @@ const ROTULO_AUSENCIA: Record<string, string> = {
   outro: "ausência",
 };
 
-async function exigirPresenca(funcionarioId: string, nome: string, data: string) {
+/** `deOutraSede`: quem pede não opera a sede da pessoa (cessão) — o tipo da ausência (atestado…) não atravessa. */
+async function exigirPresenca(funcionarioId: string, nome: string, data: string, deOutraSede = false) {
   const ausencia = await ausenteEm(funcionarioId, data);
   if (ausencia) {
     throw new ErroValidacao([
       {
         nivel: "erro",
         codigo: "FUNCIONARIO_AUSENTE",
-        mensagem: `${nome} está ausente em ${data} (${ROTULO_AUSENCIA[ausencia.tipo] ?? ausencia.tipo}).`,
+        mensagem: deOutraSede
+          ? `${nome} não está disponível em ${data}.`
+          : `${nome} está ausente em ${data} (${ROTULO_AUSENCIA[ausencia.tipo] ?? ausencia.tipo}).`,
       },
     ]);
   }
+}
+
+/**
+ * Para a sede que recebeu a pessoa por cessão, o alerta de requisito não diz a validade da
+ * qualificação dela (dado da sede de origem): só que falta requisito válido (revisão de segurança).
+ */
+function semDetalheDaOrigem(alertas: AlertaValidacao[], cedida: boolean): AlertaValidacao[] {
+  if (!cedida) return alertas;
+  return alertas.map((a) =>
+    a.codigo === "REQUISITO_VENCIDO" ? { ...a, mensagem: "Falta requisito válido para esta tarefa." } : a,
+  );
 }
 
 /** Bloqueia alocação em dia de folga (não previsto na escala do funcionário). */
@@ -315,15 +331,31 @@ export async function createRotina(
    * `idFixo` vindo dali sobrescrevia um bloco de outra sede (revisão, 14/10/2026).
    */
   idFixo?: string,
+  /**
+   * Quem chama não opera a sede da pessoa (a rota diz): só passa com cessão dela para a sede da
+   * tarefa cobrindo o bloco inteiro. Parâmetro à parte, nunca do corpo.
+   */
+  opcoes: { cessaoObrigatoria?: boolean } = {},
 ): Promise<ResultadoRotina> {
   const ds = await getDataSource();
-  const [tarefa, funcionario] = await Promise.all([
+  const [tarefa, funcionarioCadastro] = await Promise.all([
     ds.obter("tarefas", entrada.tarefa_id),
     ds.obter("funcionarios", entrada.funcionario_id),
   ]);
   if (!tarefa) throw new Error("Tarefa não encontrada.");
-  if (!funcionario) throw new Error("Funcionário não encontrado.");
-  await exigirPresenca(funcionario.id, funcionario.nome, entrada.data);
+  if (!funcionarioCadastro) throw new Error("Funcionário não encontrado.");
+  // Cessão (09/12/2026): pessoa de outra sede trabalha aqui na janela. A conferência da janela usa
+  // a duração que o servidor calcula, então fica para depois do fim; aqui só se lê a cessão do dia.
+  const deOutraSede = funcionarioCadastro.sede_id !== tarefa.sede_id;
+  const emprestimosDela = deOutraSede ? await emprestimosDaPessoaNoDia(funcionarioCadastro, entrada.data) : [];
+  const paraCa = emprestimosDela.filter((e) => e.sede_destino_id === tarefa.sede_id);
+  const cessaoDoDia =
+    paraCa.find((e) => e.inicio <= entrada.inicio_planejado && entrada.inicio_planejado < e.fim) ?? paraCa[0];
+  if (deOutraSede && opcoes.cessaoObrigatoria && !cessaoDoDia)
+    throw new ErroPermissao("Remanejo entre sedes é restrito ao administrador.");
+  // Na sede que recebeu, vale a cópia: jornada = janela da cessão.
+  const funcionario = (cessaoDoDia ? copiaDaCedida(funcionarioCadastro, cessaoDoDia, tarefa.sede_id) : funcionarioCadastro) as Funcionario;
+  await exigirPresenca(funcionario.id, funcionario.nome, entrada.data, !!cessaoDoDia);
   exigirEscala(funcionario, entrada.data);
   // valida contra o horário daquela data (ex.: sábado de 4h)
   const funcEfetivo = funcionarioNoDia(funcionario, entrada.data);
@@ -358,6 +390,13 @@ export async function createRotina(
   // reserva os 15 do bloco. Sem isso, rotas com muita tarefa curta — a CESIU tem
   // 92 de 5 e 10 min — perdem quase tudo por SOBREPOSICAO ao gerar o dia.
   const fimMin = fimPlanejadoMin(inicioMin, previsto);
+  if (cessaoDoDia && !cessaoQueCobre(emprestimosDela, funcionario.id, tarefa.sede_id, entrada.data, entrada.inicio_planejado, minParaHHMM(fimMin)))
+    throw new ErroValidacao([
+      { nivel: "erro", codigo: "FORA_DA_CESSAO", mensagem: `${funcionario.nome} está cedido(a) a esta sede só de ${cessaoDoDia.inicio} a ${cessaoDoDia.fim}.` },
+    ]);
+  // Os blocos dela na sede de origem que caem na janela já saíram da rota de lá: não chocam aqui.
+  const naJanela = (r: RotinaPlanejada) =>
+    !!cessaoDoDia && r.sede_id !== tarefa.sede_id && r.inicio_planejado < cessaoDoDia.fim && cessaoDoDia.inicio < r.fim_planejado;
 
   const candidata: Partial<RotinaPlanejada> = {
     data: entrada.data,
@@ -373,7 +412,7 @@ export async function createRotina(
   const brutos = validarAlocacao({
     funcionario: funcEfetivo,
     rotinasExistentes: rotinasDoDia.filter(
-      (r) => r.funcionario_id === entrada.funcionario_id,
+      (r) => r.funcionario_id === entrada.funcionario_id && !naJanela(r),
     ),
     inicioMin,
     fimMin,
@@ -385,12 +424,12 @@ export async function createRotina(
     qualificacoesFuncionario,
     data: entrada.data,
     tarefasEspera: await esperaEntreOsChoques(
-      rotinasDoDia.filter((r) => r.funcionario_id === entrada.funcionario_id),
+      rotinasDoDia.filter((r) => r.funcionario_id === entrada.funcionario_id && !naJanela(r)),
       inicioMin,
       fimMin,
     ),
   });
-  const { alertas, autorizou } = aplicarAutorizacaoManual(brutos, entrada.forcar);
+  const { alertas, autorizou } = aplicarAutorizacaoManual(semDetalheDaOrigem(brutos, !!cessaoDoDia), entrada.forcar);
   if (temErro(alertas)) throw new ErroValidacao(alertas);
 
   const agora = agoraISO();
@@ -465,10 +504,12 @@ export async function updateRotina(
      * "Feita por": o colega cobriu no meio de uma tarefa dele que só encosta.
      */
     ignorarChoqueCom?: string[];
+    /** Quem chama não opera a sede da pessoa de destino: sem cessão, 403 (e não SEDE_DIVERGENTE). */
+    cessaoObrigatoria?: boolean;
   } = {},
 ): Promise<ResultadoRotina> {
   const { forcar, bloquearAlertas, ...dados } = mudancas;
-  const { ignorarChoqueCom } = interno;
+  const { ignorarChoqueCom, cessaoObrigatoria } = interno;
   // O `Pick` acima só existe no TypeScript: o corpo do PUT chega inteiro. Sem esta
   // lista, `{ sede_id: "<outra sede>" }` passava direto para o banco — a rota
   // confere a sede ATUAL da rotina, não a de destino (auditoria de 14/10/2026).
@@ -499,22 +540,39 @@ export async function updateRotina(
   const destinoData = dados.data ?? atual.data;
   const destinoInicio = dados.inicio_planejado ?? atual.inicio_planejado;
 
-  const [funcionario, tarefa, parametros] = await Promise.all([
+  const [funcionarioCadastro, tarefa, parametros] = await Promise.all([
     ds.obter("funcionarios", destinoFuncId),
     ds.obter("tarefas", atual.tarefa_id),
     resolverParametros(atual.sede_id),
   ]);
-  if (!funcionario) throw new Error("Funcionário não encontrado.");
+  if (!funcionarioCadastro) throw new Error("Funcionário não encontrado.");
 
-  // Conformidade: o destino é validado e deve permanecer na sede da rotina.
-  if (funcionario.sede_id !== atual.sede_id)
-    throw new ErroValidacao([
-      {
-        nivel: "erro",
-        codigo: "SEDE_DIVERGENTE",
-        mensagem: "A rotina e o funcionário precisam pertencer à mesma sede.",
-      },
-    ]);
+  // Conformidade: o destino é validado e deve permanecer na sede da rotina. A exceção é a cessão
+  // (09/12/2026): a pessoa de outra sede cedida a esta, com o bloco inteiro dentro da janela. Aí
+  // vale a cópia dela, com a jornada = janela.
+  // Só status ou observação (cancelar o bloco de quem já foi devolvida, por exemplo) não põe a
+  // pessoa em horário nenhum: não depende da cessão.
+  const soStatus =
+    Object.keys(dados).every((k) => k === "status" || k === "observacao") &&
+    !(!ocupaHorario(atual) && dados.status !== undefined && ocupaHorario({ status: dados.status }));
+  let funcionario: Funcionario = funcionarioCadastro;
+  if (funcionarioCadastro.sede_id !== atual.sede_id && !soStatus) {
+    const emprestimosDela = await emprestimosDaPessoaNoDia(funcionarioCadastro, destinoData);
+    const duracao = dados.tempo_previsto_min ?? atual.tempo_previsto_min;
+    const fimDestino = minParaHHMM(fimPlanejadoMin(hhmmParaMin(destinoInicio), duracao));
+    const cessao = cessaoQueCobre(emprestimosDela, funcionarioCadastro.id, atual.sede_id, destinoData, destinoInicio, fimDestino);
+    if (!cessao) {
+      if (cessaoObrigatoria) throw new ErroPermissao("Remanejo entre sedes é restrito ao administrador.");
+      throw new ErroValidacao([
+        {
+          nivel: "erro",
+          codigo: "SEDE_DIVERGENTE",
+          mensagem: "A rotina e o funcionário precisam pertencer à mesma sede (ou a pessoa estar cedida a ela nesse horário).",
+        },
+      ]);
+    }
+    funcionario = copiaDaCedida(funcionarioCadastro, cessao, atual.sede_id) as Funcionario;
+  }
   // A rotina não pode sair da própria sede; portanto a validação lê somente o
   // dia desta sede, nunca o conjunto de todas as sedes.
   const rotinasDoDia = await getRotinasByData(destinoData, atual.sede_id);
@@ -555,7 +613,7 @@ export async function updateRotina(
     (!ocupaHorario(atual) && dados.status !== undefined && ocupaHorario({ status: dados.status }));
 
   if (mudouPosicao) {
-    await exigirPresenca(funcionario.id, funcionario.nome, destinoData);
+    await exigirPresenca(funcionario.id, funcionario.nome, destinoData, funcionario !== funcionarioCadastro);
     exigirEscala(funcionario, destinoData);
     const ignorar = new Set(ignorarChoqueCom ?? []);
     const doDestino = rotinasDoDia.filter(
@@ -575,7 +633,7 @@ export async function updateRotina(
       data: destinoData,
       tarefasEspera: await esperaEntreOsChoques(doDestino, inicioMin, fimMin),
     });
-    const resultado = aplicarAutorizacaoManual(brutos, forcar);
+    const resultado = aplicarAutorizacaoManual(semDetalheDaOrigem(brutos, funcionario !== funcionarioCadastro), forcar);
     alertas = resultado.alertas;
     if (temErro(alertas) || (bloquearAlertas && alertas.length > 0))
       throw new ErroValidacao(alertas);
@@ -916,6 +974,7 @@ export async function duplicarDia(
     resolverParametros(sedeId),
   ]);
   const problemas: ProblemaDoDia[] = [];
+  const daSede = new Set(funcionarios.map((f) => f.id));
 
   for (const dataDestino of datasDestino) {
     if (dataDestino === dataOrigem) continue;
@@ -935,7 +994,8 @@ export async function duplicarDia(
     // Monta as cópias (lógica em memória, rápida); grava depois em lote.
     const copias: RotinaPlanejada[] = [];
     for (const r of origem) {
-      if (!presente.get(r.funcionario_id)) {
+      // Pessoa de outra sede (cedida no dia de origem) não se repete: a cessão é daquele dia.
+      if (!daSede.has(r.funcionario_id) || !presente.get(r.funcionario_id)) {
         puladas++;
         continue;
       }

@@ -20,13 +20,13 @@ export async function PUT(req: Request, ctx: Ctx) {
     const { id } = await ctx.params;
     await exigirAcesso((s) => podeAlterarSede(sessao, s), id);
     const mudancas = await req.json();
-    if (mudancas.funcionario_id) {
-      const ds = await getDataSource();
-      const destino = await ds.obter("funcionarios", mudancas.funcionario_id);
-      if (destino && !podeAlterarSede(sessao, destino.sede_id))
-        throw new ErroPermissao("Remanejo entre sedes é restrito ao administrador.");
-    }
-    return ok(await updateRotina(id, mudancas));
+    // Pessoa de sede que quem chama não opera (a nova ou a que já está no bloco): só com cessão
+    // para a sede da rotina cobrindo o bloco inteiro — o serviço confere com o horário final.
+    const ds = await getDataSource();
+    const atual = await ds.obter("rotinas_planejadas", id);
+    const destino = await ds.obter("funcionarios", String(mudancas?.funcionario_id ?? atual?.funcionario_id ?? ""));
+    const cessaoObrigatoria = !!destino && !podeAlterarSede(sessao, destino.sede_id);
+    return ok(await updateRotina(id, mudancas, { cessaoObrigatoria }));
   });
 }
 

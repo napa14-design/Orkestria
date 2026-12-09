@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { rotinaAguardaConfirmacao } from "@/lib/agenda";
 import { coberturaPorHistorico, diaDeVolta, jornadaDoDia } from "@/lib/calculations";
+import { equipeComCessoes, type FuncionarioNaAgenda } from "@/lib/emprestimo";
 import { aoVoltarNaAgenda, lerComHora } from "@/lib/agendaMudou";
 import { fetcher } from "@/lib/clientApi";
 import { hojeISO, somarDias } from "@/lib/dateUtils";
@@ -131,7 +132,7 @@ export function useRotinaData(
   const sedeId = sedeDaTela(sedes, sedeEscolhida, doLink);
   useRegistrarTela(modo, sedeId);
 
-  const { data: funcionarios } = useSWR<Funcionario[]>(sedeId ? `/api/funcionarios?sede=${sedeId}` : null, fetcher);
+  const { data: equipeDaSede } = useSWR<Funcionario[]>(sedeId ? `/api/funcionarios?sede=${sedeId}` : null, fetcher);
   const { data: tarefas } = useSWR<Tarefa[]>(sedeId ? `/api/tarefas?sede=${sedeId}` : null, fetcher);
   const { data: locais } = useSWR<Local[]>(sedeId ? `/api/locais?sede=${sedeId}` : null, fetcher);
   // Catálogo de tipos de local: o cliente precisa dele para prever o mesmo
@@ -217,6 +218,26 @@ export function useRotinaData(
     fetcher,
   );
 
+  // Cessão (09/12/2026): no dia, a agenda mostra também quem foi cedido(a) a esta sede (jornada =
+  // janela) e quem é de outra sede e ficou com bloco aqui sem cessão ("devolvida": coluna ausente,
+  // para os blocos irem para a cobertura em vez de sumirem). Na semana, não.
+  const idsDeFora = useMemo(() => {
+    if (!rotinas || !equipeDaSede) return "";
+    const daqui = new Set(equipeDaSede.map((f) => f.id));
+    return [...new Set(rotinas.filter((r) => !daqui.has(r.funcionario_id)).map((r) => r.funcionario_id))].sort().join(",");
+  }, [rotinas, equipeDaSede]);
+  const { data: recebidos } = useSWR<{ cedidas: FuncionarioNaAgenda[]; devolvidas: { id: string; nome: string }[] }>(
+    sedeId && modo === "dia" && equipeDaSede
+      ? `/api/cessoes/recebidos?sede=${sedeId}&de=${data}&ate=${data}${idsDeFora ? `&devolvidas=${idsDeFora}` : ""}`
+      : null,
+    fetcher,
+  );
+  const funcionarios = useMemo<FuncionarioNaAgenda[] | undefined>(() => {
+    if (!equipeDaSede) return undefined;
+    if (!recebidos?.cedidas?.length && !recebidos?.devolvidas?.length) return equipeDaSede;
+    return equipeComCessoes(equipeDaSede, recebidos.cedidas ?? [], recebidos.devolvidas ?? [], rotinas ?? [], sedeId);
+  }, [equipeDaSede, recebidos, sedeId, rotinas]);
+
   // ausências do dia + folgas da escala (ambas bloqueiam a coluna na agenda)
   const ausentesMap = useMemo(() => {
     const m = new Map<string, string>();
@@ -229,7 +250,8 @@ export function useRotinaData(
       m.set(a.funcionario_id, volta ? `${rotulo} · volta ${volta.slice(8, 10)}/${volta.slice(5, 7)}` : rotulo);
     }
     for (const f of funcionarios ?? []) {
-      if (!m.has(f.id) && !jornadaDoDia(f, data).trabalha) m.set(f.id, "Folga");
+      if (f.devolvida) m.set(f.id, "Não está mais cedido(a)");
+      else if (!m.has(f.id) && !jornadaDoDia(f, data).trabalha) m.set(f.id, "Folga");
     }
     return m;
   }, [ausencias, funcionarios, data, feriados]);
@@ -274,6 +296,7 @@ export function useRotinaData(
     mutateSemana,
     ausenciasSemana,
     ausentesMap,
+    cedidasDoDia: recebidos?.cedidas ?? [],
     fonteRepetir,
     nFaltas,
     faltamRegistrar,

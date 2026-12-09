@@ -269,6 +269,7 @@ export const SCHEMA: Record<NomeTabela, DefColuna[]> = {
     // Campo novo no FIM (o Sheets grava por posição).
     col("exigencia"),
     col("libera_rota", "boolean"),
+    col("sede_destino_id"),
   ],
   tempos_personalizados: [
     col("id"),

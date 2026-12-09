@@ -46,8 +46,9 @@ export async function POST(req: Request) {
     ]);
     if (tarefa && !podeAlterarSede(sessao, tarefa.sede_id))
       throw new ErroPermissao("Coordenadores só montam rotinas das sedes que operam.");
-    if (funcionario && !podeAlterarSede(sessao, funcionario.sede_id))
-      throw new ErroPermissao("Remanejo entre sedes é restrito ao administrador.");
-    return ok(await createRotina(dados, sessao.id), 201);
+    // Pessoa de sede que quem chama não opera: só com cessão dela para a sede da tarefa, e com o
+    // bloco inteiro na janela (o serviço confere, porque é ele que sabe o fim do bloco).
+    const cessaoObrigatoria = !!funcionario && !podeAlterarSede(sessao, funcionario.sede_id);
+    return ok(await createRotina(dados, sessao.id, undefined, { cessaoObrigatoria }), 201);
   });
 }
