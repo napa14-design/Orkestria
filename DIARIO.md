@@ -7,6 +7,41 @@
 
 ---
 
+## 2026-12-10 — Aldeota: as rotas que sobraram da planilha (correção de dado, sem mudança de código)
+
+As 3 rotas da planilha que ficaram de fora na entrada abaixo não têm a quem ir: os nomes não estão mais no quadro.
+Decisão do dono: "coloca todo mundo e a coordenadora arruma".
+
+- **2 rotas** foram para as 2 pessoas cadastradas na sede que não estavam na planilha, com a jornada e as pausas da
+  rota que receberam (13:00–22:00), escala seg–sáb e turno integral. Mesmo caminho da importação, no dia 11/12, e a
+  rota padrão regravada com o dia inteiro: **80 itens de rota e 80 blocos** (450 e 480 min de tarefa; o vão de 30 min
+  de uma delas é o da planilha).
+- **A 3ª rota** entrou **só no catálogo** (`createLocal`/`createTarefa`): 7 tarefas sem ninguém escalado, mais 2 que
+  já existiam pelo nome. A coordenação escala quem for fazer.
+- Total da sede: **55 locais, 83 tarefas**. Antes de gravar, o script conferiu que a sede estava como a 1ª parte
+  deixou (senão parava); o ensaio no banco de memória rodou as duas partes em sequência e deu os mesmos números.
+
+---
+
+## 2026-12-10 — Aldeota: rota importada (correção de dado, sem mudança de código)
+
+A sede tinha 5 pessoas cadastradas, com horário genérico, e nenhum local, tarefa ou rota. A planilha da coordenação
+("Rota de Trabalho ASG") não segue o modelo: não tem local, as pausas vêm como linhas e há observações sem horário. Foi
+convertida à mão para o modelo e gravada pelo caminho da tela Importar (`analisarRota` → `aplicarImportacao`), no dia
+11/12, salvando como rota padrão. Antes, um ensaio no banco de memória com a mesma sequência deu o mesmo resultado.
+
+- **3 pessoas** entraram com rota: as que a planilha e o cadastro têm em comum (casadas pelo nome completo). A jornada
+  e as pausas delas passaram a ser as da planilha; a escala seg–sáb ficou, por decisão do dono (a rota também vale no
+  sábado). **39 locais, 51 tarefas, 51 itens de rota e 51 blocos** em 11/12; cada pessoa com o dia cheio (495, 480 e
+  480 min de tarefa na jornada líquida), sem nenhum aviso.
+- **3 pessoas da planilha não estão cadastradas** e esperam os dados de RH (nome completo, matrícula, empresa,
+  admissão). Outras 2 cadastradas não estão na planilha; o dono trata o cadastro delas.
+- **Planilha:** vale o horário, não a coluna TEMPO; as observações sem horário ficaram de fora; um café no mesmo
+  horário de duas limpezas saiu da rota (decisão do dono); os locais foram deduzidos do nome da tarefa. Categoria, EPI
+  e gênero ficaram vazios.
+
+---
+
 ## 2026-12-09 — Cessão entre sedes: o destino pede a pessoa, a origem é avisada e pode tomar de volta
 
 Pedido da coordenação de uma unidade pequena com metade da equipe de férias: precisava passar tarefas para gente do
