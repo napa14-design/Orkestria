@@ -8,7 +8,8 @@
  * ORIGEM) com `sede_destino_id`. Na origem nada muda: a pessoa sai da rota na janela. No destino,
  * ela aparece como uma cópia mínima do cadastro, com a jornada = janela, e pode receber tarefa.
  */
-import { intervalosDoFuncionario, jornadaDoDia, minutosDoEventual } from "@/lib/calculations";
+import { intervalosDoFuncionario, jornadaDoDia, minutosDoEventual, ocupaHorario } from "@/lib/calculations";
+import { primeiroEncaixe } from "@/lib/emprestimo";
 import { agoraHHMM, hhmmParaMin, hojeISO, minParaHHMM } from "@/lib/dateUtils";
 import { getDataSource } from "@/lib/datasource";
 import { noQuadro } from "@/lib/desligamento";
@@ -176,28 +177,60 @@ export async function passarRotaAosCedidos(sedeId: string, data: string): Promis
           !feitas.has(r.id) &&
           // Bloco que o remanejo automático marcou (ou que a coordenação desfez) é decisão dela.
           !r.remanejo_auto &&
-          r.inicio_planejado >= agora &&
-          c.inicio <= r.inicio_planejado &&
-          r.fim_planejado <= c.fim,
+          r.inicio_planejado >= agora,
       )
       .sort((a, b) => a.inicio_planejado.localeCompare(b.inicio_planejado) || a.id.localeCompare(b.id));
-    let n = 0;
-    for (const r of blocos) {
+    // O que a cedida já ocupa no destino (tarefas e pausas dentro da janela): o encaixe desvia disso.
+    const ocupa: [number, number][] = [
+      ...rotinas
+        .filter((r) => r.funcionario_id === cedida.id && ocupaHorario(r))
+        .map((r) => [hhmmParaMin(r.inicio_planejado), hhmmParaMin(r.fim_planejado)] as [number, number]),
+      ...intervalosDoFuncionario(copiaDaCedida(cedida, c, sedeId)).map((iv) => [hhmmParaMin(iv.inicio), hhmmParaMin(iv.fim)] as [number, number]),
+    ];
+    const passar = async (r: (typeof blocos)[number], inicio?: string): Promise<boolean> => {
       try {
         // Com qualquer alerta (requisito, gênero, sobrecarga) fica onde está: a mesma régua do
         // remanejo automático das críticas (decisão do dono), porque ninguém olhou antes de mover.
         // A observação diz por que o bloco mudou de dono (quem olha a agenda não viu o pedido).
-        await updateRotina(
+        const { rotina } = await updateRotina(
           r.id,
-          { funcionario_id: cedida.id, observacao: `Rota de ${titular.nome} (cessão)`, bloquearAlertas: true },
-          { seAindaFor: titular.id, assumidaDe: titular.id },
+          {
+            funcionario_id: cedida.id,
+            ...(inicio ? { inicio_planejado: inicio } : {}),
+            observacao: `Rota de ${titular.nome} (cessão)`,
+            bloquearAlertas: true,
+          },
+          // Mudou de horário: guarda o de antes (se a rota já não o guarda), para a cópia do dia.
+          { seAindaFor: titular.id, assumidaDe: titular.id, ...(inicio && !r.origem_inicio ? { origemInicio: r.inicio_planejado } : {}) },
         );
-        n++;
+        ocupa.push([hhmmParaMin(rotina.inicio_planejado), hhmmParaMin(rotina.fim_planejado)]);
+        return true;
       } catch (e) {
         // Recusado pela validação: fica com a ausente, na Cobertura. Outra falha (banco) também não
         // derruba os próximos, mas fica registrada.
         if (!(e instanceof ErroValidacao)) console.error("Assume a rota: falha ao passar bloco", r.id, e instanceof Error ? e.name : "");
+        return false;
       }
+    };
+    let n = 0;
+    // 1º o que cabe no horário dela como está; depois, na ordem da rota, o resto vai para o primeiro
+    // horário livre dela na janela (encaixe, 11/12/2026): a cedida da manhã faz a rota de quem é da noite.
+    const sobra: typeof blocos = [];
+    for (const r of blocos) {
+      const naJanela = c.inicio <= r.inicio_planejado && r.fim_planejado <= c.fim;
+      if (naJanela && (await passar(r))) n++;
+      else sobra.push(r);
+    }
+    // Hoje, de agora em diante, no próximo múltiplo de 5 min (às 10:07 não propõe 10:07).
+    const aPartirDe = data === hoje ? Math.ceil(hhmmParaMin(agora) / 5) * 5 : 0;
+    for (const r of sobra) {
+      const slot = primeiroEncaixe({
+        janela: [hhmmParaMin(c.inicio), hhmmParaMin(c.fim)],
+        ocupa,
+        duracao: hhmmParaMin(r.fim_planejado) - hhmmParaMin(r.inicio_planejado),
+        aPartirDe,
+      });
+      if (slot !== null && (await passar(r, minParaHHMM(slot)))) n++;
     }
     if (n) feitos.push({ de: titular.nome, deId: titular.id, para: cedida.nome, paraId: cedida.id, tarefas: n });
   }

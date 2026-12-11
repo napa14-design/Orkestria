@@ -85,6 +85,31 @@ export function cessaoQueCobre<E extends EventualDoEmprestimo>(
   );
 }
 
+/**
+ * Encaixe de horário (11/12/2026): o primeiro início livre, em minutos, para uma tarefa de `duracao`
+ * dentro da `janela` da cessão, sem encostar no que já `ocupa` (tarefas e pausas da cedida) e não
+ * antes de `aPartirDe`. `null` = não cabe. Pedido da UniBenfica: as cedidas do colégio trabalham de
+ * manhã e à tarde e fazem a rota de quem trabalha à tarde e à noite — no horário DELAS.
+ */
+export function primeiroEncaixe(args: {
+  janela: [number, number];
+  ocupa: [number, number][];
+  duracao: number;
+  aPartirDe?: number;
+}): number | null {
+  const { janela, ocupa, duracao } = args;
+  if (!(duracao > 0)) return null;
+  const inicio = Math.max(janela[0], args.aPartirDe ?? 0);
+  // O primeiro início possível é o começo da janela ou o fim de algo que ocupa.
+  const candidatos = [inicio, ...ocupa.map(([, b]) => b)].filter((s) => s >= inicio).sort((a, b) => a - b);
+  for (const s of candidatos) {
+    const e = s + duracao;
+    if (e > janela[1]) return null;
+    if (!ocupa.some(([a, b]) => s < b && a < e)) return s;
+  }
+  return null;
+}
+
 /** O bloco cabe inteiro numa janela de cessão desta pessoa (das cedidas que o destino recebeu)? */
 export function blocoCobertoPorCedida(
   r: Pick<RotinaPlanejada, "funcionario_id" | "inicio_planejado" | "fim_planejado">,

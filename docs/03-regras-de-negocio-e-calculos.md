@@ -241,11 +241,18 @@ inteira um bloco por vez, todo dia.
 
 - **Quando aparece:** só no "Pedir de outra sede", e só se alguém da sede tem ausência no período pedido;
   com uma só, ela já vem escolhida (dá para escolher "Ninguém"). Sem ausência no período, o campo nem existe.
-- **O que faz:** nos dias em que a titular está **ausente**, cada bloco dela que cabe **inteiro** na janela
-  passa para a cedida (`passarRotaAosCedidos`), com a observação "Rota de X (cessão)". Roda ao pedir (nos
-  dias que já têm agenda) e ao **gerar o dia** do destino, **antes** do remanejo automático das críticas.
+- **O que faz:** nos dias em que a titular está **ausente**, a rota dela passa para a cedida
+  (`passarRotaAosCedidos`), com a observação "Rota de X (cessão)": primeiro o que cabe **inteiro** na janela,
+  no mesmo horário; depois, na ordem da rota, o resto vai para o **primeiro horário livre** da cedida na janela
+  (**encaixe**, 11/12/2026 — as cedidas do colégio trabalham de manhã e à tarde e fazem a rota de quem é da
+  tarde e da noite), desviando das tarefas e das pausas dela e, no dia de hoje, só de agora em diante. Roda ao
+  pedir (nos dias que já têm agenda) e ao **gerar o dia** do destino, **antes** do remanejo automático das
+  críticas. A cópia do dia devolve a tarefa à titular **no horário dela** (`origem_inicio`).
+- **Na Cobertura de ausência**, a cedida que não trabalha no horário da tarefa é oferecida "às HH:MM, no
+  horário dela" (o mesmo encaixe), e o "Mover" leva a tarefa para lá — o servidor valida como no arrasto.
 - **O que não faz:** não mexe em bloco feito, já começado, cancelado/remanejado, marcado pelo remanejo
-  automático ou que já mudou de dono; nem fora da janela. Passa pela mesma validação do arrasto e, com
+  automático ou que já mudou de dono; nem em dia passado; o que não cabe em nenhum horário livre da janela
+  fica na Cobertura. Passa pela mesma validação do arrasto e, com
   **qualquer alerta** (choque, pausa da cedida, requisito, gênero, sobrecarga), o bloco fica com a ausente,
   na Cobertura — a régua do remanejo automático.
 - **Quem pode:** só quem opera o destino grava (a origem recebe 403 antes de qualquer leitura). A titular

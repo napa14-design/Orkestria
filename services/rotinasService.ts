@@ -514,10 +514,12 @@ export async function updateRotina(
     seAindaFor?: string;
     /** "Assume a rota de": grava de quem era a rota (só o servidor; o corpo do PUT não chega aqui). */
     assumidaDe?: string;
+    /** Encaixe de horário: o horário de antes, para a cópia do dia devolver a tarefa a ele. */
+    origemInicio?: string;
   } = {},
 ): Promise<ResultadoRotina> {
   const { forcar, bloquearAlertas, ...dados } = mudancas;
-  const { ignorarChoqueCom, cessaoObrigatoria, seAindaFor, assumidaDe } = interno;
+  const { ignorarChoqueCom, cessaoObrigatoria, seAindaFor, assumidaDe, origemInicio } = interno;
   // O `Pick` acima só existe no TypeScript: o corpo do PUT chega inteiro. Sem esta
   // lista, `{ sede_id: "<outra sede>" }` passava direto para o banco — a rota
   // confere a sede ATUAL da rotina, não a de destino (auditoria de 14/10/2026).
@@ -566,6 +568,10 @@ export async function updateRotina(
     Object.keys(dados).every((k) => k === "status" || k === "observacao") &&
     !(!ocupaHorario(atual) && dados.status !== undefined && ocupaHorario({ status: dados.status }));
   let funcionario: Funcionario = funcionarioCadastro;
+  // De quem era a rota, quando o bloco sai de alguém AUSENTE para a cedida por qualquer caminho
+  // (Cobertura, arrasto, "Assume a rota de"): a cópia do dia o devolve a ela, no horário dela. Sem
+  // isto, salvar um dia das férias como rota padrão tirava a tarefa da titular (auditoria, 11/12/2026).
+  let marcaDaRota: Partial<Pick<RotinaPlanejada, "assumida_de" | "origem_inicio">> = {};
   if (funcionarioCadastro.sede_id !== atual.sede_id && !soStatus) {
     const emprestimosDela = await emprestimosDaPessoaNoDia(funcionarioCadastro, destinoData);
     const duracao = dados.tempo_previsto_min ?? atual.tempo_previsto_min;
@@ -582,6 +588,14 @@ export async function updateRotina(
       ]);
     }
     funcionario = copiaDaCedida(funcionarioCadastro, cessao, atual.sede_id) as Funcionario;
+    if (!atual.assumida_de && atual.funcionario_id !== funcionarioCadastro.id) {
+      const dono = await ds.obter("funcionarios", atual.funcionario_id);
+      if (dono && dono.sede_id === atual.sede_id && (await ausenteEm(dono.id, atual.data)))
+        marcaDaRota = {
+          assumida_de: dono.id,
+          ...(destinoInicio !== atual.inicio_planejado && !atual.origem_inicio ? { origem_inicio: atual.inicio_planejado } : {}),
+        };
+    }
   }
   // A rotina não pode sair da própria sede; portanto a validação lê somente o
   // dia desta sede, nunca o conjunto de todas as sedes.
@@ -659,7 +673,9 @@ export async function updateRotina(
   const rotina = await ds.atualizar("rotinas_planejadas", id, {
     ...dados,
     ...(mexeuNoRemanejo ? { remanejo_auto: "" } : {}),
+    ...marcaDaRota,
     ...(assumidaDe ? { assumida_de: assumidaDe } : {}),
+    ...(origemInicio ? { origem_inicio: origemInicio } : {}),
     tempo_previsto_min: novoPrevisto,
     tempo_visual_min: novoVisual,
     blocos_ocupados: blocosOcupados(novoPrevisto, parametros.bloco_agenda_min),

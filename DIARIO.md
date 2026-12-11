@@ -7,6 +7,31 @@
 
 ---
 
+## 2026-12-11 — Cessão: encaixe no horário da cedida
+
+A coordenação da UniBenfica tem as cedidas do colégio das 07 às 17 cobrindo gente que trabalha das 13 às 22h30. O
+"Assume a rota de" só passava o que cabia na janela, e a Cobertura movia no horário original — dava "fora do
+expediente" e ela não conseguia remanejar.
+
+- **Encaixe** (`primeiroEncaixe`, `lib/emprestimo.ts`, pura): o primeiro horário livre da cedida na janela da cessão,
+  desviando das tarefas e das pausas dela (e, hoje, só de agora em diante).
+- **"Assume a rota de"**: depois do que cabe no mesmo horário, o resto da rota da ausente vai, na ordem, para os
+  horários livres da cedida. O horário de antes fica em `origem_inicio`, e a cópia do dia (`semCoberturas`) devolve
+  a tarefa à titular nele.
+- **Cobertura de ausência**: `avaliarCandidatos` oferece a cedida "às HH:MM, no horário dela", validada nesse
+  horário; o "Mover" leva a tarefa para lá. O servidor revalida tudo no `updateRotina`.
+- **Passada à mão também guarda de quem era** (achado do auditor): o `updateRotina` marca `assumida_de` (e o
+  horário de antes em `origem_inicio`) quando o bloco sai de alguém ausente para a cedida — Cobertura, arrasto ou
+  automático. Sem isso, salvar um dia das férias como rota padrão tirava a tarefa da titular. Hoje, o encaixe
+  começa no próximo múltiplo de 5 min.
+- **Dado**: 6 cessões retroativas das duas cedidas do colégio para a UniBenfica (09 a 11/12, 07–17), gravadas pelo
+  administrador — a coordenação só pede de hoje em diante.
+- Testes: E1–E5 em `testes/assumeRota.test.ts`; R1, P5, G1, G2, G7 e G8 atualizados (a tarefa fora da janela agora é
+  encaixada, não fica na Cobertura). Arquivos: `lib/emprestimo.ts`, `lib/redistribuicao.ts`, `lib/calculations.ts`,
+  `services/cessaoService.ts`, `services/rotinasService.ts`, `components/agenda/CoberturaPanel.tsx`, `docs/03`.
+
+---
+
 ## 2026-12-11 — Cessão: "Assume a rota de" e a ficha da cedida
 
 Pedido da coordenação da UniBenfica (equipe pela metade nas férias, com gente emprestada do colégio): ela repassava

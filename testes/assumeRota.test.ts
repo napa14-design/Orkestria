@@ -11,10 +11,12 @@ import type { SessaoUsuario } from "@/lib/permissions";
 import { gerarDiaDaRotaPadrao, salvarModelo, usarDiaComoPadrao } from "@/services/modelosService";
 import { duplicarDia } from "@/services/rotinasService";
 import { passarRotaAosCedidos } from "@/services/cessaoService";
+import { primeiroEncaixe } from "@/lib/emprestimo";
 import { funcionario, local, tarefa } from "./fixtures";
 import type { RotinaPlanejada } from "@/types";
 import { POST as postEventual } from "@/app/api/servicos-eventuais/route";
 import { PUT as putEventual } from "@/app/api/servicos-eventuais/[id]/route";
+import { PUT as putRotina } from "@/app/api/rotinas/[id]/route";
 
 let sessao: SessaoUsuario | null = null;
 vi.mock("@/lib/session", () => ({ obterSessao: async () => sessao }));
@@ -96,7 +98,7 @@ afterEach(() => {
 });
 
 describe("R. Ao pedir", () => {
-  it("R1: a rota da ausente que cabe na janela passa para a cedida; o resto fica na Cobertura", async () => {
+  it("R1: a rota da ausente passa para a cedida — no horário dela, ou no primeiro horário livre da janela (encaixe)", async () => {
     await ferias("fd1");
     await bloco("b1", "fd1", "08:00", "08:30");
     await bloco("b2", "fd1", "10:00", "10:30");
@@ -105,8 +107,11 @@ describe("R. Ao pedir", () => {
     await bloco("b5", "fd2", "09:00", "09:30"); // de outra pessoa
     const r = await pedir(COORD_D);
     expect(r.status).toBe(201);
-    expect((await r.json()).rota_assumida).toBe(2);
-    expect([await dono("b1"), await dono("b2"), await dono("b3"), await dono("b4"), await dono("b5")]).toEqual(["fo1", "fo1", "fd1", "fd1", "fd2"]);
+    expect((await r.json()).rota_assumida).toBe(4);
+    expect([await dono("b1"), await dono("b2"), await dono("b3"), await dono("b4"), await dono("b5")]).toEqual(["fo1", "fo1", "fo1", "fo1", "fd2"]);
+    // As de fora da janela, na ordem da rota, nos primeiros horários livres dela.
+    const ini = async (id: string) => (await (await ds()).obter("rotinas_planejadas", id))?.inicio_planejado;
+    expect([await ini("b1"), await ini("b2"), await ini("b3"), await ini("b4")]).toEqual(["08:00", "10:00", "08:30", "09:00"]);
     const [c] = await (await ds()).listar("servicos_eventuais");
     expect(c.assume_rota_de).toBe("fd1");
   });
@@ -252,6 +257,122 @@ describe("Casos de ataque (revisão de segurança, 11/12/2026)", () => {
   });
 });
 
+describe("E. Encaixe no horário da cedida (11/12/2026)", () => {
+  it("E1: primeiroEncaixe — começo da janela, desvia do que ocupa, respeita o fim e o 'a partir de'", () => {
+    const j: [number, number] = [8 * 60, 12 * 60];
+    expect(primeiroEncaixe({ janela: j, ocupa: [], duracao: 30 })).toBe(480);
+    expect(primeiroEncaixe({ janela: j, ocupa: [[480, 540]], duracao: 30 })).toBe(540);
+    expect(primeiroEncaixe({ janela: j, ocupa: [[480, 540], [550, 720]], duracao: 30 })).toBeNull(); // vão de 10 min
+    expect(primeiroEncaixe({ janela: j, ocupa: [[480, 540], [570, 600]], duracao: 30 })).toBe(540); // encosta
+    expect(primeiroEncaixe({ janela: j, ocupa: [], duracao: 30, aPartirDe: 600 })).toBe(600);
+    expect(primeiroEncaixe({ janela: j, ocupa: [], duracao: 300 })).toBeNull();
+    expect(primeiroEncaixe({ janela: j, ocupa: [], duracao: 0 })).toBeNull();
+  });
+
+  it("E2: a rota da noite vai para a manhã/tarde da cedida, na ordem, desviando das tarefas e da pausa dela", async () => {
+    await ferias("fd1");
+    await cessao({ inicio: "08:00", fim: "14:00" }); // pausa dela: 11:30–12:30
+    await bloco("dela", "fo1", "08:00", "11:00");
+    await bloco("n1", "fd1", "18:00", "18:30");
+    await bloco("n2", "fd1", "19:00", "20:00", AMANHA, { tempo_previsto_min: 60 });
+    expect((await passarRotaAosCedidos(D, AMANHA))[0].tarefas).toBe(2);
+    const b = async (id: string) => (await (await ds()).obter("rotinas_planejadas", id))!;
+    expect([(await b("n1")).inicio_planejado, (await b("n1")).fim_planejado]).toEqual(["11:00", "11:30"]);
+    expect([(await b("n2")).inicio_planejado, (await b("n2")).fim_planejado]).toEqual(["12:30", "13:30"]);
+    expect((await b("n1")).origem_inicio).toBe("18:00"); // o horário de antes, para a cópia do dia
+  });
+
+  it("E3: a cópia do dia devolve a tarefa encaixada à titular, no horário dela", async () => {
+    await ferias("fd1");
+    await cessao();
+    await bloco("n1", "fd1", "18:00", "18:30");
+    await passarRotaAosCedidos(D, AMANHA);
+    expect((await (await ds()).obter("rotinas_planejadas", "n1"))?.inicio_planejado).toBe("08:00");
+    await duplicarDia(AMANHA, ["2026-10-21"], D, "cd");
+    const copia = (await (await ds()).listar("rotinas_planejadas")).filter((r) => r.data === "2026-10-21");
+    expect(copia.map((r) => `${r.funcionario_id} ${r.inicio_planejado}`)).toEqual(["fd1 18:00"]);
+  });
+
+  it("E4: hoje, só daqui em diante (agora são 10:00); sem lugar na janela, fica na Cobertura", async () => {
+    await ferias("fd1", HOJE, HOJE);
+    await cessao({ data: HOJE, inicio: "08:00", fim: "11:00" });
+    await bloco("n1", "fd1", "18:00", "18:30", HOJE);
+    await bloco("n2", "fd1", "19:00", "20:00", HOJE, { tempo_previsto_min: 60 }); // não cabe no que sobra (10:30–11:00)
+    await passarRotaAosCedidos(D, HOJE);
+    const b = async (id: string) => (await (await ds()).obter("rotinas_planejadas", id))!;
+    expect([(await b("n1")).funcionario_id, (await b("n1")).inicio_planejado]).toEqual(["fo1", "10:00"]);
+    expect([(await b("n2")).funcionario_id, (await b("n2")).inicio_planejado]).toEqual(["fd1", "19:00"]);
+  });
+
+  it("E5: Cobertura — a cedida é oferecida no primeiro horário livre dela, sem alerta de expediente; os da sede, no horário", async () => {
+    const { avaliarCandidatos } = await import("@/lib/redistribuicao");
+    const { copiaDaCedida } = await import("@/services/cessaoService");
+    const d = await ds();
+    const c = await cessao();
+    const cedida = copiaDaCedida((await d.obter("funcionarios", "fo1"))!, c, D);
+    const orfa = await bloco("n1", "fd1", "18:00", "18:30");
+    const ja = await bloco("dela", "fo1", "08:00", "08:30");
+    const [t, l] = [(await d.obter("tarefas", `t-${D}`))!, (await d.obter("locais", `l-${D}`))!];
+    const parametros = await (await import("@/services/parametrosService")).resolverParametros(D);
+    const candidatos = avaliarCandidatos({
+      rotina: orfa, funcionarios: [cedida as never, (await d.obter("funcionarios", "fd2"))!], disponiveisIds: new Set(["fo1", "fd2"]),
+      rotinasDoDia: [orfa, ja], tarefa: t, local: l, parametros, requisitosCatalogo: [], qualificacoes: [],
+    });
+    const daCedida = candidatos.find((x) => x.funcionario.id === "fo1")!;
+    expect(daCedida.inicio).toBe("08:30");
+    expect(daCedida.alertas.filter((a) => a.nivel === "erro")).toEqual([]);
+    expect(candidatos.find((x) => x.funcionario.id === "fd2")?.inicio).toBeUndefined();
+  });
+});
+
+describe("M. Passada à mão para a cedida (Cobertura, arrasto) — auditoria, 11/12/2026", () => {
+  const mover = (id: string, corpo: Record<string, unknown>) =>
+    como(COORD_D, () => putRotina(req(`/api/rotinas/${id}`, corpo, "PUT"), ctx(id)));
+
+  it("M1: tarefa da ausente movida para a cedida em outro horário guarda de quem era; a cópia do dia a devolve no horário dela", async () => {
+    await ferias("fd1");
+    await cessao({ assume_rota_de: "" }); // sem "Assume a rota de": a coordenação move à mão
+    await bloco("n1", "fd1", "13:00", "13:30");
+    expect((await mover("n1", { funcionario_id: "fo1", inicio_planejado: "08:00" })).status).toBe(200);
+    const b = (await (await ds()).obter("rotinas_planejadas", "n1"))!;
+    expect([b.funcionario_id, b.inicio_planejado, b.assumida_de, b.origem_inicio]).toEqual(["fo1", "08:00", "fd1", "13:00"]);
+    await salvarModelo("Rota padrão", AMANHA, D, "cd@x.com", { padrao: true, comDuracao: true });
+    await gerarDiaDaRotaPadrao(D, "2026-10-21", "cd", COORD_D);
+    const volta = (await (await ds()).listar("rotinas_planejadas")).filter((r) => r.data === "2026-10-21");
+    expect(volta.map((r) => `${r.funcionario_id} ${r.inicio_planejado}`)).toEqual(["fd1 13:00"]);
+  });
+
+  it("M2: o mesmo pelo Repetir o dia", async () => {
+    await ferias("fd1");
+    await cessao({ assume_rota_de: "" });
+    await bloco("n1", "fd1", "13:00", "13:30");
+    expect((await mover("n1", { funcionario_id: "fo1", inicio_planejado: "08:00" })).status).toBe(200);
+    await duplicarDia(AMANHA, ["2026-10-21"], D, "cd");
+    const copia = (await (await ds()).listar("rotinas_planejadas")).filter((r) => r.data === "2026-10-21");
+    expect(copia.map((r) => `${r.funcionario_id} ${r.inicio_planejado}`)).toEqual(["fd1 13:00"]);
+  });
+
+  it("M3: de quem NÃO está ausente, ou entre a equipe da sede, não marca nada", async () => {
+    await cessao({ assume_rota_de: "" });
+    await bloco("n1", "fd2", "08:00", "08:30");
+    expect((await mover("n1", { funcionario_id: "fo1" })).status).toBe(200);
+    expect((await (await ds()).obter("rotinas_planejadas", "n1"))?.assumida_de ?? "").toBe("");
+    await ferias("fd1");
+    await bloco("n2", "fd1", "09:00", "09:30");
+    expect((await mover("n2", { funcionario_id: "fd2" })).status).toBe(200);
+    expect((await (await ds()).obter("rotinas_planejadas", "n2"))?.assumida_de ?? "").toBe("");
+  });
+
+  it("M4: hoje às 10:07, o encaixe começa às 10:10", async () => {
+    vi.setSystemTime(new Date("2026-10-19T13:07:00Z"));
+    await ferias("fd1", HOJE, HOJE);
+    await cessao({ data: HOJE, inicio: "08:00", fim: "11:30" });
+    await bloco("n1", "fd1", "18:00", "18:30", HOJE);
+    await passarRotaAosCedidos(D, HOJE);
+    expect((await (await ds()).obter("rotinas_planejadas", "n1"))?.inicio_planejado).toBe("10:10");
+  });
+});
+
 describe("P. O que passa (passarRotaAosCedidos)", () => {
   it("P1: não mexe em bloco feito, já começado hoje, marcado pelo remanejo automático, nem de outro dia/sede", async () => {
     await ferias("fd1", HOJE, AMANHA);
@@ -304,14 +425,15 @@ describe("P. O que passa (passarRotaAosCedidos)", () => {
     expect(await passarRotaAosCedidos(D, AMANHA)).toEqual([]);
   });
 
-  it("P5: choque com bloco que a cedida já tem no destino, ou com alerta -> fica com a ausente", async () => {
+  it("P5: choque com bloco que a cedida já tem no destino -> vai para o primeiro horário livre dela", async () => {
     await ferias("fd1");
     await cessao();
     await bloco("ja", "fo1", "08:00", "08:30");
     await bloco("b1", "fd1", "08:00", "08:30");
     await bloco("b2", "fd1", "09:00", "09:30");
-    expect(await passarRotaAosCedidos(D, AMANHA)).toEqual([{ de: "Pessoa fd1", deId: "fd1", para: "Pessoa fo1", paraId: "fo1", tarefas: 1 }]);
-    expect([await dono("b1"), await dono("b2")]).toEqual(["fd1", "fo1"]);
+    expect(await passarRotaAosCedidos(D, AMANHA)).toEqual([{ de: "Pessoa fd1", deId: "fd1", para: "Pessoa fo1", paraId: "fo1", tarefas: 2 }]);
+    expect([await dono("b1"), await dono("b2")]).toEqual(["fo1", "fo1"]);
+    expect((await (await ds()).obter("rotinas_planejadas", "b1"))?.inicio_planejado).toBe("08:30");
   });
 });
 
@@ -332,16 +454,16 @@ describe("G. Ao gerar o dia", () => {
         .sort(),
     );
 
-  it("G1: gerar o dia da titular de férias com cessão: a janela nasce com a cedida, o resto na Cobertura", async () => {
+  it("G1: gerar o dia da titular de férias com cessão: a rota nasce com a cedida, o de fora da janela encaixado", async () => {
     await rotaPadrao();
     await ferias("fd1");
     await cessao();
     const res = await gerarDiaDaRotaPadrao(D, AMANHA, "cd", COORD_D);
     const dia = Object.values(await doDia());
-    expect(dia.filter((f) => f === "fo1")).toHaveLength(2);
-    expect(dia.filter((f) => f === "fd1")).toHaveLength(1); // 13:00, fora da janela
-    expect(res.detalhes.join(" ")).toMatch(/Pessoa fo1 assumiu 2 tarefa\(s\) de Pessoa fd1/);
-    expect(res.detalhes.join(" ")).toMatch(/Pessoa fd1: ausente — 1 tarefa/);
+    expect(dia.filter((f) => f === "fo1")).toHaveLength(3); // a das 13:00 encaixada às 08:30
+    expect(dia.filter((f) => f === "fd1")).toHaveLength(0);
+    expect(res.detalhes.join(" ")).toMatch(/Pessoa fo1 assumiu 3 tarefa\(s\) de Pessoa fd1/);
+    expect(res.detalhes.join(" ")).not.toMatch(/Pessoa fd1: ausente/);
   });
 
   it("G2: a crítica da titular na janela vai para a cedida, não para um colega", async () => {
@@ -351,7 +473,7 @@ describe("G. Ao gerar o dia", () => {
     await cessao();
     await gerarDiaDaRotaPadrao(D, AMANHA, "cd", COORD_D);
     const blocos = (await (await ds()).listar("rotinas_planejadas")).filter((r) => r.sede_id === D && r.data === AMANHA && r.inicio_planejado < "11:30" && r.status !== "cancelada" && r.status !== "remanejada");
-    expect(blocos.filter((r) => r.funcionario_id === "fo1").map((r) => r.inicio_planejado).sort()).toEqual(["08:00", "10:00"]);
+    expect(blocos.filter((r) => r.funcionario_id === "fo1").map((r) => r.inicio_planejado).sort()).toEqual(["08:00", "08:30", "10:00"]);
   });
 
   it("G3: sem ausência no dia (voltou das férias), a rota é dela", async () => {
@@ -398,7 +520,7 @@ describe("G. Ao gerar o dia", () => {
     expect((await gerarDiaDaRotaPadrao(D, AMANHA, "cd", COORD_D)).detalhes.join(" ")).not.toMatch(/mão/);
     await d.atualizar("modelos_rotina", it08.id, { inicio_planejado: "14:00" });
     await gerarDiaDaRotaPadrao(D, AMANHA, "cd", COORD_D);
-    expect((await doDiaDe(AMANHA)).filter((x) => x.startsWith("fo1"))).toEqual(["fo1 08:00", "fo1 10:00"]);
+    expect((await doDiaDe(AMANHA)).filter((x) => x.startsWith("fo1"))).toEqual(["fo1 08:00", "fo1 08:30", "fo1 10:00"]);
   });
 
   it("G8: o bloco passado guarda de quem era a rota; o supervisor marca feita ou não feita normalmente", async () => {
@@ -407,7 +529,7 @@ describe("G. Ao gerar o dia", () => {
     await cessao();
     await gerarDiaDaRotaPadrao(D, AMANHA, "cd", COORD_D);
     const passados = (await (await ds()).listar("rotinas_planejadas")).filter((r) => r.data === AMANHA && r.funcionario_id === "fo1");
-    expect(passados.map((r) => [r.assumida_de, r.titular_id ?? ""])).toEqual([["fd1", ""], ["fd1", ""]]);
+    expect(passados.map((r) => [r.assumida_de, r.titular_id ?? ""])).toEqual([["fd1", ""], ["fd1", ""], ["fd1", ""]]);
   });
 
   it("G4: cessão tomada de volta antes de gerar -> nada passa", async () => {

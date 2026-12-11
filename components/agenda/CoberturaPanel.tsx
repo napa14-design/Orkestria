@@ -6,7 +6,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { jornadaDoDia, ocupaHorario, resumoFuncionario } from "@/lib/calculations";
-import { formatarDuracao } from "@/lib/dateUtils";
+import { agoraHHMM, formatarDuracao, hhmmParaMin, hojeISO } from "@/lib/dateUtils";
 import { avaliarCandidatos, type CandidatoAvaliado } from "@/lib/redistribuicao";
 import type {
   Funcionario,
@@ -112,6 +112,8 @@ export default function CoberturaPanel({
                 parametros,
                 requisitosCatalogo: requisitos,
                 qualificacoes,
+                // Encaixe na janela da cedida: de agora em diante, se o dia é hoje.
+                aPartirDe: r.data === hojeISO() ? Math.ceil(hhmmParaMin(agoraHHMM()) / 5) * 5 : 0,
               }).filter((c) => !tarefa.restricao_genero || c.funcionario.genero === tarefa.restricao_genero)
             : [],
         ];
@@ -134,9 +136,10 @@ export default function CoberturaPanel({
 
   // O motivo vai na opção porque cada alerta dá numa coisa ao clicar em "Mover":
   // conflito pede autorização, sobrecarga só avisa depois e requisito é recusado.
-  const opcao = ({ funcionario, alertas }: CandidatoAvaliado) => (
+  const opcao = ({ funcionario, alertas, inicio }: CandidatoAvaliado) => (
     <option key={funcionario.id} value={funcionario.id}>
       {funcionario.nome} (livre: {formatarDuracao(livrePorPessoa.get(funcionario.id) ?? 0)})
+      {inicio ? ` — às ${inicio}, no horário dela` : ""}
       {alertas.length ? ` — ${alertas.map((a) => a.mensagem).join(" ")}` : ""}
     </option>
   );
@@ -192,8 +195,9 @@ export default function CoberturaPanel({
                   <button
                     className="btn btn-mini btn-primario"
                     disabled={!destino}
-                    onClick={() => aoMover(r.id, destino, r.inicio_planejado)}
-                    title="Move mantendo o horário; conflitos são validados"
+                    // A cedida que não trabalha no horário da tarefa recebe no primeiro horário livre dela.
+                    onClick={() => aoMover(r.id, destino, candidatos.find((c) => c.funcionario.id === destino)?.inicio ?? r.inicio_planejado)}
+                    title="Move mantendo o horário (ou no horário da pessoa emprestada); conflitos são validados"
                   >
                     Mover →
                   </button>
@@ -206,8 +210,9 @@ export default function CoberturaPanel({
           <p style={{ fontSize: 11, color: "var(--tinta-3)" }}>
             A movimentação mantém o horário original e passa pelas validações normais:
             conflito pede autorização, sobrecarga só avisa depois de mover e requisito
-            faltando é recusado. Se conflitar, arraste o card manualmente para outro
-            horário do colega.
+            faltando é recusado. Para quem veio emprestado de outra sede e não trabalha no
+            horário da tarefa, ela vai para o primeiro horário livre da pessoa (“às HH:MM”).
+            Se conflitar, arraste o card manualmente para outro horário do colega.
           </p>
         )}
       </div>

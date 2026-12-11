@@ -203,7 +203,7 @@ local → fator do tipo no catálogo → `FATOR_POR_TIPO_LOCAL` (rede dos 12 ant
 | origem_item_id, origem_inicio | string | item da rota padrão que gerou o bloco, e o início que ela mandava (alinhamento da geração) |
 | titular_id | string | dono original quando a tarefa foi marcada "Feita por <colega>" no lugar de quem estava ausente; vazio = sem cobertura. Com ele, o supervisor só registra "feita". Só `registrarFeitaPor` e o remanejo automático gravam; o PUT da agenda não edita |
 | remanejo_auto | string | JSON (`RemanejoAuto`): a tarefa crítica foi passada sozinha para outra pessoa porque o dono faltou. Guarda de quem saiu, o início e a observação de antes, as cedidas (bloco, registro e status) e o remanejo anterior, se houve. É o que alimenta o aviso e o "Desfazer". Só o servidor grava |
-| assumida_de | string | **"Assume a rota de"** (11/12/2026): o bloco era da rota desta pessoa (ausente) e passou sozinho para a cedida que a assumiu. Nas cópias do dia (rota padrão, "Repetir o dia") volta para ela (`semCoberturas`). Diferente do `titular_id`: não trava o registro do supervisor. Só o servidor grava |
+| assumida_de | string | **"Assume a rota de"** (11/12/2026): o bloco era da rota desta pessoa (ausente) e passou para a cedida — sozinho ou à mão (Cobertura, arrasto); se mudou de horário, o de antes fica em `origem_inicio`. Nas cópias do dia (rota padrão, "Repetir o dia") volta para ela (`semCoberturas`). Diferente do `titular_id`: não trava o registro do supervisor. Só o servidor grava |
 
 ### execucoes_realizadas (Fase 2)
 | Campo | Tipo | Observação |

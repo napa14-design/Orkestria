@@ -382,6 +382,7 @@ export function semCoberturas<
     titular_id?: string;
     remanejo_auto?: string;
     assumida_de?: string;
+    origem_inicio?: string;
     observacao?: string;
     status?: StatusRotina;
     inicio_planejado: string;
@@ -406,9 +407,14 @@ export function semCoberturas<
     // "Assume a rota de" (11/12/2026): o bloco é da rota de quem estava ausente — volta para ela,
     // mesmo que depois alguém tenha marcado "Feita por" nele. Sem isto, salvar um dia das férias
     // como rota padrão passava a rota da titular para a cedida, e ela sumia quando a titular voltava.
-    if (r.assumida_de && ocupaHorario(r))
+    if (r.assumida_de && ocupaHorario(r)) {
+      // Encaixada no horário da cedida: volta ao horário que a rota dava à titular.
+      const inicio = r.origem_inicio || r.inicio_planejado;
+      const duracao = hhmmParaMin(r.fim_planejado) - hhmmParaMin(r.inicio_planejado);
       return {
         ...r,
+        inicio_planejado: inicio,
+        fim_planejado: minParaHHMM(hhmmParaMin(inicio) + duracao),
         funcionario_id: r.assumida_de,
         assumida_de: "",
         titular_id: "",
@@ -418,6 +424,7 @@ export function semCoberturas<
           .filter((p) => !p.startsWith("Coberta por ") && !/^Rota de .+ \(cessão\)$/u.test(p))
           .join(" · "),
       };
+    }
     if (r.titular_id) {
       // O remanejo automático pode ter mudado a tarefa de horário: na cópia ela
       // volta ao horário do dono, o do primeiro remanejo da cadeia.
