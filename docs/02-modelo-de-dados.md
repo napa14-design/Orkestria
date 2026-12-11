@@ -203,6 +203,7 @@ local → fator do tipo no catálogo → `FATOR_POR_TIPO_LOCAL` (rede dos 12 ant
 | origem_item_id, origem_inicio | string | item da rota padrão que gerou o bloco, e o início que ela mandava (alinhamento da geração) |
 | titular_id | string | dono original quando a tarefa foi marcada "Feita por <colega>" no lugar de quem estava ausente; vazio = sem cobertura. Com ele, o supervisor só registra "feita". Só `registrarFeitaPor` e o remanejo automático gravam; o PUT da agenda não edita |
 | remanejo_auto | string | JSON (`RemanejoAuto`): a tarefa crítica foi passada sozinha para outra pessoa porque o dono faltou. Guarda de quem saiu, o início e a observação de antes, as cedidas (bloco, registro e status) e o remanejo anterior, se houve. É o que alimenta o aviso e o "Desfazer". Só o servidor grava |
+| assumida_de | string | **"Assume a rota de"** (11/12/2026): o bloco era da rota desta pessoa (ausente) e passou sozinho para a cedida que a assumiu. Nas cópias do dia (rota padrão, "Repetir o dia") volta para ela (`semCoberturas`). Diferente do `titular_id`: não trava o registro do supervisor. Só o servidor grava |
 
 ### execucoes_realizadas (Fase 2)
 | Campo | Tipo | Observação |
@@ -318,6 +319,7 @@ ocupação (ver docs/03 › Serviço eventual na ocupação).
 | exigencia | enum | atendimento · organizacao · manutencao (19/11/2026) · cargas · nao_sei — obrigatório ao lançar "Apoio a outro setor" (18/11/2026); "" = não classificado |
 | libera_rota | boolean | empréstimo a outra unidade (23/11/2026): a pessoa sai da rota no horário; só com "Apoio a outro setor", pessoa, início e fim |
 | sede_destino_id | string | **cessão** (09/12/2026): o empréstimo é para esta sede do sistema, e a pessoa aparece na agenda de lá na janela. Só com `libera_rota`, diferente de `sede_id`; não muda depois de gravado. Consultado por igualdade (índice automático) |
+| assume_rota_de | string | **"Assume a rota de"** (11/12/2026): só na cessão, id de uma pessoa da sede de DESTINO. Nos dias em que ela está ausente, os blocos dela que cabem inteiros na janela passam sozinhos para a cedida (ao pedir e ao gerar o dia). Só quem opera o destino grava; não muda depois de gravado |
 
 ### ausencias
 Faltas, atestados, férias e folgas. Durante a ausência a agenda do funcionário

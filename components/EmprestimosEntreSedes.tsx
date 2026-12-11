@@ -22,7 +22,7 @@ import { formatarDataBR, hhmmParaMin, hojeISO, somarDias } from "@/lib/dateUtils
 import { podeEscrever } from "@/lib/permissions";
 import { sedeDaTela } from "@/lib/sedeDaTela";
 import type { FuncionarioNaAgenda } from "@/lib/emprestimo";
-import type { Funcionario, Sede, ServicoEventual } from "@/types";
+import type { Ausencia, Funcionario, Sede, ServicoEventual } from "@/types";
 
 type Candidato = { id: string; nome: string; entrada: string; saida: string };
 
@@ -61,6 +61,14 @@ export default function EmprestimosEntreSedes() {
     fetcher,
   );
   const [devolvendo, setDevolvendo] = useState("");
+  // "Assume a rota de" (11/12/2026): só no pedido, e só se alguém daqui está ausente no período.
+  // null = automático (com uma ausente só, já vem ela); "" = ninguém, escolhido.
+  const [assume, setAssume] = useState<string | null>(null);
+  const fimDoPeriodo = form.ate && form.ate >= form.de ? form.ate : form.de;
+  const { data: ausencias } = useSWR<Ausencia[]>(
+    pedir && sedeId && form.de ? `/api/ausencias?sede=${sedeId}&de=${form.de}&ate=${fimDoPeriodo}` : null,
+    fetcher,
+  );
 
   const pessoas = useMemo(
     () =>
@@ -70,6 +78,16 @@ export default function EmprestimosEntreSedes() {
     [funcionarios, candidatos, pedir],
   );
   const nomeDe = useMemo(() => new Map((funcionarios ?? []).map((f) => [f.id, f.nome])), [funcionarios]);
+  const ausentesNoPeriodo = useMemo(() => {
+    const ids = new Set((ausencias ?? []).filter((a) => a.data_inicio <= fimDoPeriodo && form.de <= a.data_fim).map((a) => a.funcionario_id));
+    return (funcionarios ?? [])
+      .filter((f) => ids.has(f.id) && f.ativo !== false && !f.desligado_em)
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  }, [ausencias, funcionarios, form.de, fimDoPeriodo]);
+  // A escolha só vale enquanto a pessoa está na lista: mudar o período pode tirá-la, e a tela
+  // mostraria uma coisa ("Ninguém") enquanto o pedido levaria outra (auditoria, 11/12/2026).
+  const escolhida = assume === "" || ausentesNoPeriodo.some((f) => f.id === assume) ? assume : null;
+  const assumeFinal = !pedir ? "" : escolhida ?? (ausentesNoPeriodo.length === 1 ? ausentesNoPeriodo[0].id : "");
   const emprestimos = useMemo(
     () => (eventuais ?? []).filter((e) => e.libera_rota).sort((a, b) => a.data.localeCompare(b.data) || a.inicio.localeCompare(b.inicio)),
     [eventuais],
@@ -103,7 +121,7 @@ export default function EmprestimosEntreSedes() {
     if (!destinoFinal) return setErro("Diga para onde a pessoa vai.");
     setSalvando(true);
     try {
-      const r = await apiPost<{ dias?: number; remanejos?: string[]; remanejadas_na_origem?: number }>("/api/servicos-eventuais", {
+      const r = await apiPost<{ dias?: number; remanejos?: string[]; remanejadas_na_origem?: number; rota_assumida?: number }>("/api/servicos-eventuais", {
         sede_id: pedir ? form.origem : sedeId,
         funcionario_id: form.pessoa,
         local_id: "",
@@ -118,19 +136,26 @@ export default function EmprestimosEntreSedes() {
         exigencia: "nao_sei",
         libera_rota: true,
         ...(sedeDestino ? { sede_destino_id: sedeDestino } : {}),
+        ...(assumeFinal ? { assume_rota_de: assumeFinal } : {}),
         ate: form.ate || undefined,
       });
       const dias = r?.dias ?? 1;
       const passadas = r?.remanejadas_na_origem ?? r?.remanejos?.length ?? 0;
       const quem = pessoas.find((p) => p.id === form.pessoa)?.nome ?? "Pessoa";
+      const titular = assumeFinal ? nomeDe.get(assumeFinal) ?? "a ausente" : "";
+      const rota = !titular
+        ? ""
+        : (r?.rota_assumida ? ` ${r.rota_assumida} tarefa(s) de ${titular} já passaram para ${quem}.` : "") +
+          ` Nos dias em que ${titular} estiver ausente, a rota dela no horário passa para ${quem} ao gerar o dia.`;
       setFeito(
         pedir
-          ? `${quem} está com esta sede${dias > 1 ? ` em ${dias} dias` : ""}, ${form.inicio}–${form.fim}. Já aparece na agenda daqui; a sede de origem vê o aviso.`
+          ? `${quem} está com esta sede${dias > 1 ? ` em ${dias} dias` : ""}, ${form.inicio}–${form.fim}. Já aparece na agenda daqui; a sede de origem vê o aviso.${rota}`
           : `${quem} emprestado(a)${dias > 1 ? ` em ${dias} dias` : ""}. ` +
               (passadas ? `${passadas} tarefa(s) crítica(s) passaram para outra pessoa. ` : "") +
               "As demais do horário aparecem na Central do dia.",
       );
       setForm({ ...vazio, de: form.de, origem: form.origem });
+      setAssume(null);
       await Promise.all([mutate(), mutateRecebidas()]);
     } catch (err) {
       setErro(err instanceof ErroApi ? err.message : "Não foi possível registrar o empréstimo.");
@@ -192,6 +217,7 @@ export default function EmprestimosEntreSedes() {
                 aria-pressed={modo === m}
                 onClick={() => {
                   setModo(m);
+                  setAssume(null);
                   setForm({ ...vazio, de: form.de });
                   setErro("");
                   setFeito("");
@@ -202,7 +228,7 @@ export default function EmprestimosEntreSedes() {
             ))}
           </div>
         </div>
-        <SeletorSede sedes={sedes ?? []} valor={sedeId} aoMudar={(id) => { setSedeEscolhida(id); setForm({ ...vazio, de: form.de }); }} />
+        <SeletorSede sedes={sedes ?? []} valor={sedeId} aoMudar={(id) => { setSedeEscolhida(id); setAssume(null); setForm({ ...vazio, de: form.de }); }} />
       </div>
 
       <form onSubmit={emprestar} style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", alignItems: "end" }}>
@@ -264,6 +290,19 @@ export default function EmprestimosEntreSedes() {
           <span className="rotulo">Fim *</span>
           <input type="time" value={form.fim} onChange={(e) => setForm({ ...form, fim: e.target.value })} />
         </label>
+        {pedir && ausentesNoPeriodo.length > 0 && (
+          <label className="campo">
+            <span className="rotulo">Assume a rota de</span>
+            <select value={assumeFinal} onChange={(e) => setAssume(e.target.value)}>
+              <option value="">Ninguém (só a cessão)</option>
+              {ausentesNoPeriodo.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.nome}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <button type="submit" className="btn btn-primario" disabled={salvando || !sedeId}>
           {salvando ? "Registrando…" : pedir ? "Pedir" : "Emprestar"}
         </button>
@@ -271,6 +310,7 @@ export default function EmprestimosEntreSedes() {
       <p style={{ margin: 0, fontSize: 11, color: "var(--tinta-3)" }}>
         Com “Até”, vale o mesmo horário em cada dia de trabalho da pessoa (pula folga e feriado). O horário vem da jornada dela;
         para algumas horas, mude início e fim.
+        {pedir && ausentesNoPeriodo.length > 0 && " Com “Assume a rota de”, as tarefas de quem está ausente no horário passam sozinhas para ela, todo dia da ausência."}
       </p>
       {erro && <div className="alerta alerta-erro">{erro}</div>}
       {feito && <div className="alerta alerta-ok" role="status">{feito}</div>}

@@ -233,6 +233,7 @@ export const SCHEMA: Record<NomeTabela, DefColuna[]> = {
     col("origem_inicio"),
     col("titular_id"),
     col("remanejo_auto"),
+    col("assumida_de"),
   ],
   execucoes_realizadas: [
     col("id"),
@@ -270,6 +271,7 @@ export const SCHEMA: Record<NomeTabela, DefColuna[]> = {
     col("exigencia"),
     col("libera_rota", "boolean"),
     col("sede_destino_id"),
+    col("assume_rota_de"),
   ],
   tempos_personalizados: [
     col("id"),

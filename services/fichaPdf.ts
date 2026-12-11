@@ -11,6 +11,10 @@ import QRCode from "qrcode";
 import { getDataSource } from "@/lib/datasource";
 import { getAusencias } from "./ausenciasService";
 import { getRotinasPeriodo } from "./rotinasService";
+import { getServicosEventuais } from "./servicosEventuaisService";
+import { blocosNoEmprestimo, cessaoQueCobre } from "@/lib/emprestimo";
+import { noQuadro } from "@/lib/desligamento";
+import type { Funcionario, RotinaPlanejada } from "@/types";
 import { CAPACIDADE_TAREFAS, CARD, cabeNaFicha, fatiarEmPaginas, declaracaoPos, epiTopo, FID_LADO, fidRects, CAIXA_LADO, PAGINA, TAREFA, tarefaY, deltaTarefas, codigoLinha } from "@/lib/fichaGeometria";
 import { formatarDataBR, formatarDuracao, hhmmParaMin } from "@/lib/dateUtils";
 
@@ -226,7 +230,7 @@ async function desenhaFicha(
 export async function montarEntradas(sedeId: string, datas: string[]): Promise<FichaInput[]> {
   if (datas.length === 0) return [];
   const ds = await getDataSource();
-  const [sede, funcs, rotinasDoPeriodo, tarefas, locais, requisitos, ausenciasTodas] = await Promise.all([
+  const [sede, funcs, rotinasDoPeriodo, tarefas, locais, requisitos, ausenciasTodas, eventuais] = await Promise.all([
     ds.obter("sedes", sedeId),
     ds.consultar("funcionarios", [{ campo: "sede_id", op: "==", valor: sedeId }]),
     // Composta (sede + intervalo de data), já indexada: antes lia o dia de todas
@@ -237,22 +241,41 @@ export async function montarEntradas(sedeId: string, datas: string[]): Promise<F
     ds.listar("requisitos"),
     // Só as que alcançam o período (antes: todas as ausências da história da sede).
     getAusencias({ de: datas[0], ate: datas[datas.length - 1], sedeId }),
+    // Empréstimos e cessões do período, de qualquer sede: os desta (a pessoa sai da rota na janela)
+    // e os recebidos por ela (a cedida trabalha aqui na janela).
+    getServicosEventuais(datas[0], datas[datas.length - 1]),
   ]);
   const tPorId = new Map(tarefas.map((t) => [t.id, t]));
   const lPorId = new Map(locais.map((l) => [l.id, l]));
   const reqPorId = new Map(requisitos.map((r) => [r.id, r]));
   const sedeNome = sede?.nome_sede ?? sedeId;
+  // Na janela do empréstimo a pessoa não está aqui: o bloco dela é de quem cobrir, não dela.
+  // Só os empréstimos gravados por ESTA sede: um antigo, de quando a pessoa era de outra, não vale aqui.
+  const emprestada = blocosNoEmprestimo(rotinasDoPeriodo, eventuais.filter((e) => e.sede_id === sedeId));
+
+  // Cessão (11/12/2026): a pessoa de outra sede cedida a esta é da equipe daqui na janela — a ficha
+  // dela sai aqui, só com os blocos que a cessão cobre. Sem cessão (devolvida, tomada de volta) não
+  // sai: o bloco é da cobertura. Mesma régua da agenda: ela ainda é da sede que cedeu e está no quadro.
+  const daSede = new Set(funcs.map((f) => f.id));
+  const idsDeFora = [...new Set(rotinasDoPeriodo.map((r) => r.funcionario_id))].filter((id) => !daSede.has(id));
+  const deFora = (await Promise.all(idsDeFora.map((id) => ds.obter("funcionarios", id)))).filter((f): f is Funcionario => !!f);
+  const ausenciasDeFora = await Promise.all(deFora.map((f) => ds.consultar("ausencias", [{ campo: "funcionario_id", op: "==", valor: f.id }])));
+  const cobertoPorCessao = (f: Funcionario, r: RotinaPlanejada) =>
+    noQuadro(f, r.data) &&
+    !!cessaoQueCobre(eventuais.filter((e) => e.sede_id === f.sede_id), f.id, sedeId, r.data, r.inicio_planejado, r.fim_planejado);
 
   const entradas: FichaInput[] = [];
   for (const data of datas) {
     const rotinas = rotinasDoPeriodo.filter((r) => r.data === data);
-    const ausentes = new Set(
-      ausenciasTodas.filter((a) => a.data_inicio <= data && data <= a.data_fim).map((a) => a.funcionario_id),
-    );
+    const ausentes = new Set([
+      ...ausenciasTodas.filter((a) => a.data_inicio <= data && data <= a.data_fim).map((a) => a.funcionario_id),
+      ...deFora.filter((_, i) => ausenciasDeFora[i].some((a) => a.data_inicio <= data && data <= a.data_fim)).map((f) => f.id),
+    ]);
     const dataBR = formatarDataBR(data);
-    for (const f of funcs.filter((x) => x.ativo && !ausentes.has(x.id))) {
+    for (const f of [...funcs, ...deFora].filter((x) => x.ativo && !ausentes.has(x.id))) {
+      const daqui = daSede.has(f.id);
       const doFunc = rotinas
-        .filter((r) => r.funcionario_id === f.id && ocupaHorario(r))
+        .filter((r) => r.funcionario_id === f.id && ocupaHorario(r) && !emprestada.has(r.id) && (daqui || cobertoPorCessao(f, r)))
         .sort((a, b) => hhmmParaMin(a.inicio_planejado) - hhmmParaMin(b.inicio_planejado));
       if (!doFunc.length) continue;
 

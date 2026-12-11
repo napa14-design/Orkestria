@@ -656,12 +656,30 @@ export async function gerarDiaDaRotaPadrao(
     ]);
   }
   res.geradas = aCriar.length;
+  // "Assume a rota de" (11/12/2026): a rota de quem falta passa para a cedida que a assumiu,
+  // ANTES do remanejo das críticas (senão a crítica iria para um colega). Falhar aqui não
+  // desfaz o dia gerado: o que não passou fica na Cobertura, como antes.
+  const assumidas = new Map<string, number>();
+  if (ctx.ausentes.size > 0) {
+    try {
+      const { passarRotaAosCedidos } = await import("./cessaoService");
+      for (const a of await passarRotaAosCedidos(sedeId, data)) {
+        assumidas.set(a.deId, (assumidas.get(a.deId) ?? 0) + a.tarefas);
+        res.detalhes.push(`${a.para} assumiu ${a.tarefas} tarefa(s) de ${a.de} (cessão)`);
+      }
+    } catch (e) {
+      console.error("Gerar o dia: passar a rota assumida falhou", data, e instanceof Error ? e.name : "");
+    }
+  }
   // Diz o que nasceu no nome de quem falta: sem isto, a geração "deu certo" e
   // ninguém olhava a cobertura.
   const deAusentes = new Map<string, number>();
   for (const r of aCriar) if (ctx.ausentes.has(r.funcionario_id)) deAusentes.set(r.funcionario_id, (deAusentes.get(r.funcionario_id) ?? 0) + 1);
-  for (const [fid, n] of deAusentes)
-    res.detalhes.push(`${ctx.funcionarios.get(fid)?.nome ?? "Pessoa"}: ausente — ${n} tarefa(s) esperando quem cubra, em "Cobertura de ausência"`);
+  for (const [fid, n] of deAusentes) {
+    const esperando = n - (assumidas.get(fid) ?? 0);
+    if (esperando > 0)
+      res.detalhes.push(`${ctx.funcionarios.get(fid)?.nome ?? "Pessoa"}: ausente — ${esperando} tarefa(s) esperando quem cubra, em "Cobertura de ausência"`);
+  }
 
   // Confere o dia com as MESMAS regras do arrasto manual. A premissa antiga
   // ("a rota é dado já validado") não vale quando a rota nasceu de importação,

@@ -55,6 +55,13 @@ export interface RotinaPlanejada {
    * e para desfazer. Vazio = não houve. Só o servidor grava.
    */
   remanejo_auto?: string;
+  /**
+   * "Assume a rota de" (11/12/2026): o bloco era da rota desta pessoa (ausente) e passou sozinho
+   * para a cedida que a assumiu. Quem copia o dia (salvar como rota padrão, "Repetir o dia") copia
+   * a ROTINA: o bloco volta para ela (`semCoberturas`). Não é o `titular_id` do "Feita por" — aqui o
+   * supervisor marca feita ou não feita normalmente. Só o servidor grava.
+   */
+  assumida_de?: string;
 }
 
 /** O que fica guardado no bloco remanejado automaticamente (`remanejo_auto`). */

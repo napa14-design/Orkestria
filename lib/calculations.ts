@@ -381,6 +381,7 @@ export function semCoberturas<
     funcionario_id: string;
     titular_id?: string;
     remanejo_auto?: string;
+    assumida_de?: string;
     observacao?: string;
     status?: StatusRotina;
     inicio_planejado: string;
@@ -402,6 +403,21 @@ export function semCoberturas<
           r.fim_planejado <= c.fim_planejado,
       ));
   return doDia.map((r) => {
+    // "Assume a rota de" (11/12/2026): o bloco é da rota de quem estava ausente — volta para ela,
+    // mesmo que depois alguém tenha marcado "Feita por" nele. Sem isto, salvar um dia das férias
+    // como rota padrão passava a rota da titular para a cedida, e ela sumia quando a titular voltava.
+    if (r.assumida_de && ocupaHorario(r))
+      return {
+        ...r,
+        funcionario_id: r.assumida_de,
+        assumida_de: "",
+        titular_id: "",
+        remanejo_auto: "",
+        observacao: (r.observacao ?? "")
+          .split(" · ")
+          .filter((p) => !p.startsWith("Coberta por ") && !/^Rota de .+ \(cessão\)$/u.test(p))
+          .join(" · "),
+      };
     if (r.titular_id) {
       // O remanejo automático pode ter mudado a tarefa de horário: na cópia ela
       // volta ao horário do dono, o do primeiro remanejo da cadeia.

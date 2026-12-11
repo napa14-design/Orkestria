@@ -506,10 +506,18 @@ export async function updateRotina(
     ignorarChoqueCom?: string[];
     /** Quem chama não opera a sede da pessoa de destino: sem cessão, 403 (e não SEDE_DIVERGENTE). */
     cessaoObrigatoria?: boolean;
+    /**
+     * Só move se o bloco ainda for desta pessoa. É o "Assume a rota de": entre ler o dia e gravar,
+     * a coordenação pode ter arrastado o bloco da ausente para um colega, e a passagem automática
+     * não pode desfazer isso (revisão de segurança, 11/12/2026).
+     */
+    seAindaFor?: string;
+    /** "Assume a rota de": grava de quem era a rota (só o servidor; o corpo do PUT não chega aqui). */
+    assumidaDe?: string;
   } = {},
 ): Promise<ResultadoRotina> {
   const { forcar, bloquearAlertas, ...dados } = mudancas;
-  const { ignorarChoqueCom, cessaoObrigatoria } = interno;
+  const { ignorarChoqueCom, cessaoObrigatoria, seAindaFor, assumidaDe } = interno;
   // O `Pick` acima só existe no TypeScript: o corpo do PUT chega inteiro. Sem esta
   // lista, `{ sede_id: "<outra sede>" }` passava direto para o banco — a rota
   // confere a sede ATUAL da rotina, não a de destino (auditoria de 14/10/2026).
@@ -535,6 +543,8 @@ export async function updateRotina(
   const ds = await getDataSource();
   const atual = await ds.obter("rotinas_planejadas", id);
   if (!atual) throw new Error("Rotina não encontrada.");
+  if (seAindaFor !== undefined && atual.funcionario_id !== seAindaFor)
+    throw new ErroValidacao([{ nivel: "erro", codigo: "DONO_MUDOU", mensagem: "O bloco já mudou de pessoa." }]);
 
   const destinoFuncId = dados.funcionario_id ?? atual.funcionario_id;
   const destinoData = dados.data ?? atual.data;
@@ -649,6 +659,7 @@ export async function updateRotina(
   const rotina = await ds.atualizar("rotinas_planejadas", id, {
     ...dados,
     ...(mexeuNoRemanejo ? { remanejo_auto: "" } : {}),
+    ...(assumidaDe ? { assumida_de: assumidaDe } : {}),
     tempo_previsto_min: novoPrevisto,
     tempo_visual_min: novoVisual,
     blocos_ocupados: blocosOcupados(novoPrevisto, parametros.bloco_agenda_min),

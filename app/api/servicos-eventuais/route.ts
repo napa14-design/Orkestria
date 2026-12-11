@@ -7,6 +7,7 @@ import { agoraHHMM, diasDoPeriodo, hojeISO } from "@/lib/dateUtils";
 import { leituraCompleta, limitarSedeConsulta, podeAlterarSede, podeEscrever } from "@/lib/permissions";
 import { ErroPermissao, ErroValidacao } from "@/services/erros";
 import { remanejarCriticasDeAusentes } from "@/services/centralDiaService";
+import { passarRotaAosCedidos } from "@/services/cessaoService";
 import {
   createServicoEventual,
   diasDoLancamento,
@@ -33,7 +34,11 @@ export async function GET(req: Request) {
     // servidor recusava o "Feita" e o botão certo não aparecia (auditoria, 23/11/2026).
     return ok(
       leituraCompleta(sessao)
-        ? lista
+        ? // De quem é a rota assumida só para quem opera o destino: o campo só existe com alguém de lá
+          // ausente, e entregue à origem diria isso (revisão de segurança, 11/12/2026).
+          lista.map(({ assume_rota_de, ...e }) =>
+            assume_rota_de && e.sede_destino_id && podeAlterarSede(sessao, e.sede_destino_id) ? { ...e, assume_rota_de } : e,
+          )
         : lista
             .filter((e) => e.funcionario_id)
             .map(({ id, sede_id, funcionario_id, data, inicio, fim, tempo_min, libera_rota }) => ({
@@ -74,8 +79,13 @@ export async function POST(req: Request) {
         exigencia: "nao_sei",
         libera_rota: true,
         sede_destino_id: destino,
+        // "Assume a rota de" (11/12/2026): alguém daqui, conferido no serviço.
+        ...(corpo.assume_rota_de ? { assume_rota_de: corpo.assume_rota_de } : {}),
         ate: corpo.ate,
       };
+    } else if (corpo?.assume_rota_de && !(destino && podeAlterarSede(sessao, destino))) {
+      // Passar a rota de alguém do destino para a cedida mexe na agenda de lá: só quem opera o destino.
+      throw new ErroPermissao("Só quem opera a sede que recebe escolhe de quem é a rota.");
     } else if (destino && sessao.perfil !== "administrador" && (typeof corpo?.data !== "string" || corpo.data < hojeISO())) {
       // Cessão também pela origem: só de hoje em diante (a de dia passado ninguém desfaz).
       return ok({ erro: "A cessão começa hoje ou depois." }, 422);
@@ -107,6 +117,13 @@ export async function POST(req: Request) {
         if (!jornadas[i].trabalha || feriadoDoDia(feriados, pessoa.sede_id, dia) || (await ausenteEm(pessoa.id, dia)))
           return ok({ erro: dias.length > 1 ? `${pessoa.nome} não está disponível em algum dos dias.` : `${pessoa.nome} não está disponível nesse dia.` }, 422);
     }
+    // "Assume a rota de": a titular é do destino e está no quadro até o ÚLTIMO dia — conferido antes
+    // de gravar o primeiro, senão o pedido gravava os dias até ela sair e recusava o resto.
+    if (dados.assume_rota_de && typeof dados.assume_rota_de === "string" && /^[\w-]{1,100}$/u.test(dados.assume_rota_de)) {
+      const titular = await (await getDataSource()).obter("funcionarios", dados.assume_rota_de);
+      if (!titular || titular.sede_id !== destino || !noQuadro(titular, dias[dias.length - 1]))
+        throw new ErroValidacao([{ nivel: "erro", codigo: "ASSUME_ROTA_INVALIDO", mensagem: "Escolha de quem é a rota que ela assume." }]);
+    }
     // Empréstimo de vários dias: a sobreposição é conferida em TODOS antes de gravar o primeiro —
     // senão o 3º dia já emprestado recusava depois de os dois primeiros estarem salvos.
     if (dados.libera_rota === true && dias.length > 1) {
@@ -135,7 +152,29 @@ export async function POST(req: Request) {
           console.error("Empréstimo: remanejo automático falhou", data, e instanceof Error ? e.name : "");
         }
       }
+    // "Assume a rota de": nos dias em que o destino já tem agenda, a rota da ausente passa já. Os
+    // outros passam quando o dia for gerado. Falhar aqui não desfaz a cessão (já salva).
+    const rotaAssumida: { de: string; para: string; tarefas: number }[] = [];
+    if (dados.assume_rota_de && destino)
+      for (const data of dias) {
+        try {
+          const temAgenda = await (await getDataSource()).contar("rotinas_planejadas", [
+            { campo: "sede_id", op: "==", valor: destino },
+            { campo: "data", op: "==", valor: data },
+          ]);
+          // Só o que passou para ESTA pessoa: outra cessão do mesmo dia não entra na conta dela.
+          if (temAgenda) rotaAssumida.push(...(await passarRotaAosCedidos(destino, data)).filter((r) => r.paraId === dados.funcionario_id));
+        } catch (e) {
+          console.error("Cessão: passar a rota assumida falhou", data, e instanceof Error ? e.name : "");
+        }
+      }
     // Quem pediu de fora não lê nomes nem tarefas da sede que cedeu: só quantas passaram.
-    return ok({ ...criados[0], dias: criados.length, remanejos: pediuDeFora ? [] : remanejos, remanejadas_na_origem: remanejos.length }, 201);
+    return ok({
+      ...criados[0],
+      dias: criados.length,
+      remanejos: pediuDeFora ? [] : remanejos,
+      remanejadas_na_origem: remanejos.length,
+      rota_assumida: rotaAssumida.reduce((s, r) => s + r.tarefas, 0),
+    }, 201);
   });
 }

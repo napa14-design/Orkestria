@@ -18,7 +18,7 @@ type DadosEventual = Omit<
 function soCamposDoEventual<T extends Partial<DadosEventual>>(corpo: T): T {
   if (!corpo || typeof corpo !== "object" || Array.isArray(corpo))
     throw new ErroValidacao([{ nivel: "erro", codigo: "CORPO_INVALIDO", mensagem: "Lançamento inválido." }]);
-  const CAMPOS = ["sede_id", "funcionario_id", "local_id", "categoria_id", "data", "tipo", "descricao", "inicio", "fim", "tempo_min", "observacao", "supervisor_id", "exigencia", "libera_rota", "sede_destino_id"] as const;
+  const CAMPOS = ["sede_id", "funcionario_id", "local_id", "categoria_id", "data", "tipo", "descricao", "inicio", "fim", "tempo_min", "observacao", "supervisor_id", "exigencia", "libera_rota", "sede_destino_id", "assume_rota_de"] as const;
   return Object.fromEntries(CAMPOS.filter((c) => c in corpo).map((c) => [c, corpo[c]])) as T;
 }
 
@@ -44,6 +44,12 @@ function validar(dados: Partial<DadosEventual>, exigeTipo = false) {
   if (dados.sede_destino_id != null && dados.sede_destino_id !== "") {
     if (typeof dados.sede_destino_id !== "string" || dados.libera_rota !== true || dados.sede_destino_id === dados.sede_id)
       erros.push({ nivel: "erro" as const, codigo: "CESSAO_INVALIDA", mensagem: "A cessão é um empréstimo para outra sede." });
+  }
+  // "Assume a rota de": só na cessão, e não a rota da própria cedida.
+  if (dados.assume_rota_de != null && dados.assume_rota_de !== "") {
+    // Formato de id antes de ler: "a/b" derruba o `doc()` do Firestore (500 em vez de recusa).
+    if (typeof dados.assume_rota_de !== "string" || !/^[\w-]{1,100}$/u.test(dados.assume_rota_de) || !dados.sede_destino_id || dados.libera_rota !== true || dados.assume_rota_de === dados.funcionario_id)
+      erros.push({ nivel: "erro" as const, codigo: "ASSUME_ROTA_INVALIDO", mensagem: "“Assume a rota de” só vale na cessão, com alguém da sede que recebe." });
   }
   if (!dados.sede_id) erros.push({ nivel: "erro" as const, codigo: "SEM_SEDE", mensagem: "Informe a sede." });
   // Id que não é texto derruba o `doc()` do Firestore: viraria 500 em vez de recusa.
@@ -102,6 +108,12 @@ async function validarVinculos(dados: DadosEventual): Promise<void> {
     erros.push({ nivel: "erro" as const, codigo: "LOCAL_INEXISTENTE", mensagem: "Local não existe." });
   else if (local && local.sede_id !== dados.sede_id)
     erros.push({ nivel: "erro" as const, codigo: "LOCAL_OUTRA_SEDE", mensagem: "Local não pertence à sede informada." });
+  // A rota assumida é de alguém da sede que RECEBE, no quadro no dia: nunca da origem nem de uma terceira.
+  if (dados.assume_rota_de && dados.sede_destino_id) {
+    const titular = await ds.obter("funcionarios", dados.assume_rota_de);
+    if (!titular || titular.sede_id !== dados.sede_destino_id || !noQuadro(titular, String(dados.data ?? "")))
+      erros.push({ nivel: "erro" as const, codigo: "ASSUME_ROTA_INVALIDO", mensagem: "Escolha de quem é a rota que ela assume." });
+  }
   if (dados.categoria_id && !categoria)
     erros.push({ nivel: "erro" as const, codigo: "CATEGORIA_INEXISTENTE", mensagem: "Categoria não existe." });
   if (erros.length) throw new ErroValidacao(erros);
@@ -189,7 +201,8 @@ export async function updateServicoEventual(
 ): Promise<ServicoEventual> {
   // `supervisor_id` é de quem registrou: a rota o define na criação, e editar não muda.
   // O destino da cessão também não muda: editar não pode mandar a pessoa para uma sede que não pediu.
-  const { supervisor_id: _registrouQuem, sede_destino_id: _destino, ...mudancas } = soCamposDoEventual(corpo);
+  // A rota assumida idem: editar não passa a agenda de outra pessoa do destino para a cedida.
+  const { supervisor_id: _registrouQuem, sede_destino_id: _destino, assume_rota_de: _assume, ...mudancas } = soCamposDoEventual(corpo);
   const ds = await getDataSource();
   const atual = await ds.obter("servicos_eventuais", id);
   if (!atual) throw new Error("Registro não encontrado.");
@@ -201,7 +214,12 @@ export async function updateServicoEventual(
     (mudancas.exigencia !== undefined && (mudancas.exigencia ?? "") !== (atual.exigencia ?? "")) ||
       (mudancas.categoria_id !== undefined && mudancas.categoria_id !== atual.categoria_id),
   );
-  await validarVinculos(destino);
+  // A rota assumida foi conferida ao pedir e não muda: a titular desligada depois não trava a edição.
+  await validarVinculos({ ...destino, assume_rota_de: undefined });
+  // Com "Assume a rota de", a data e o horário decidem quando a rota de alguém do destino passa para
+  // a cedida: quem não opera o destino não pode mudá-los pela edição (revisão de segurança, 11/12/2026).
+  if (atual.assume_rota_de && (["data", "inicio", "fim"] as const).some((k) => mudancas[k] !== undefined && mudancas[k] !== atual[k]))
+    throw new ErroValidacao([{ nivel: "erro", codigo: "CESSAO_COM_ROTA", mensagem: "Esta cessão assume a rota de alguém: para mudar o dia ou o horário, exclua e peça de novo." }]);
   // Cessão: trocar a pessoa daria à outra sede alguém que ela não pediu. Exclua e peça de novo.
   if (atual.sede_destino_id && mudancas.funcionario_id !== undefined && mudancas.funcionario_id !== atual.funcionario_id)
     throw new ErroValidacao([{ nivel: "erro", codigo: "CESSAO_INVALIDA", mensagem: "A pessoa da cessão não se troca: exclua e lance de novo." }]);

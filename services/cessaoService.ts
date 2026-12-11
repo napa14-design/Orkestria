@@ -13,7 +13,7 @@ import { agoraHHMM, hhmmParaMin, hojeISO, minParaHHMM } from "@/lib/dateUtils";
 import { getDataSource } from "@/lib/datasource";
 import { noQuadro } from "@/lib/desligamento";
 import type { Funcionario, ServicoEventual } from "@/types";
-import { ErroPermissao } from "./erros";
+import { ErroPermissao, ErroValidacao } from "./erros";
 import { getRotinasByData } from "./rotinasService";
 
 /**
@@ -124,6 +124,84 @@ export async function getDevolvidas(sedeId: string, data: string, ids: string[])
     if (f && f.sede_id !== sedeId) out.push({ id: f.id, nome: f.nome });
   }
   return out;
+}
+
+export interface RotaAssumida {
+  /** Quem está ausente (da sede que recebeu). */
+  de: string;
+  deId: string;
+  paraId: string;
+  /** A cedida que assumiu. */
+  para: string;
+  tarefas: number;
+}
+
+/**
+ * "Assume a rota de" (11/12/2026, pedido da coordenação da UniBenfica): nos dias em que a pessoa
+ * da sede que recebeu está ausente, os blocos dela que cabem inteiros na janela da cessão passam
+ * para a cedida — sem a coordenação repassar um a um todo dia. Pela MESMA validação do arrasto
+ * (`updateRotina`): o que ela recusar (choque, pausa da cedida) fica no nome da ausente e aparece
+ * na Cobertura, como antes. Não mexe no que já foi feito, no que já começou nem no que alguém já
+ * tirou da ausente; repetir não muda nada (só toca bloco que ainda é dela).
+ *
+ * Roda ao pedir a cessão (dias que já têm agenda) e ao gerar o dia do destino, antes do remanejo
+ * automático das críticas — senão a crítica iria para um colega e a cedida ficaria sem ela.
+ */
+export async function passarRotaAosCedidos(sedeId: string, data: string): Promise<RotaAssumida[]> {
+  const hoje = hojeISO();
+  if (data < hoje) return [];
+  const ds = await getDataSource();
+  // Pela data (poucas linhas na rede inteira), não pelo destino: as cessões da sede só crescem.
+  const cessoes = (await ds.consultar("servicos_eventuais", [{ campo: "data", op: "==", valor: data }])).filter(
+    (e) => e.libera_rota === true && e.sede_destino_id === sedeId && !!e.assume_rota_de && !!e.funcionario_id,
+  );
+  if (!cessoes.length) return [];
+  const { getExecucoes } = await import("./execucoesService");
+  const { ausenteEm } = await import("./ausenciasService");
+  const { updateRotina } = await import("./rotinasService");
+  const [rotinas, execucoes] = await Promise.all([getRotinasByData(data, sedeId), getExecucoes(data, data, sedeId)]);
+  const feitas = new Set(execucoes.map((e) => e.rotina_id));
+  const agora = data === hoje ? agoraHHMM() : "00:00";
+  const feitos: RotaAssumida[] = [];
+  for (const c of cessoes) {
+    const [titular, cedida] = await Promise.all([ds.obter("funcionarios", c.assume_rota_de!), ds.obter("funcionarios", c.funcionario_id)]);
+    // A titular é da sede que recebeu; a cedida ainda é da sede que cedeu e está no quadro.
+    if (!titular || titular.sede_id !== sedeId || !noQuadro(titular, data) || !cedida || cedida.sede_id !== c.sede_id || !noQuadro(cedida, data)) continue;
+    if (!(await ausenteEm(titular.id, data))) continue;
+    const blocos = rotinas
+      .filter(
+        (r) =>
+          r.funcionario_id === titular.id &&
+          (r.status === "planejada" || r.status === "pendente") &&
+          !feitas.has(r.id) &&
+          // Bloco que o remanejo automático marcou (ou que a coordenação desfez) é decisão dela.
+          !r.remanejo_auto &&
+          r.inicio_planejado >= agora &&
+          c.inicio <= r.inicio_planejado &&
+          r.fim_planejado <= c.fim,
+      )
+      .sort((a, b) => a.inicio_planejado.localeCompare(b.inicio_planejado) || a.id.localeCompare(b.id));
+    let n = 0;
+    for (const r of blocos) {
+      try {
+        // Com qualquer alerta (requisito, gênero, sobrecarga) fica onde está: a mesma régua do
+        // remanejo automático das críticas (decisão do dono), porque ninguém olhou antes de mover.
+        // A observação diz por que o bloco mudou de dono (quem olha a agenda não viu o pedido).
+        await updateRotina(
+          r.id,
+          { funcionario_id: cedida.id, observacao: `Rota de ${titular.nome} (cessão)`, bloquearAlertas: true },
+          { seAindaFor: titular.id, assumidaDe: titular.id },
+        );
+        n++;
+      } catch (e) {
+        // Recusado pela validação: fica com a ausente, na Cobertura. Outra falha (banco) também não
+        // derruba os próximos, mas fica registrada.
+        if (!(e instanceof ErroValidacao)) console.error("Assume a rota: falha ao passar bloco", r.id, e instanceof Error ? e.name : "");
+      }
+    }
+    if (n) feitos.push({ de: titular.nome, deId: titular.id, para: cedida.nome, paraId: cedida.id, tarefas: n });
+  }
+  return feitos;
 }
 
 /** Ainda dá para editar: é de um dia futuro, ou de hoje e não começou. */

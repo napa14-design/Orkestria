@@ -165,6 +165,18 @@ export function projetarDiaDaRota(
         descartar(item, "bloco_ja_iniciado");
         continue;
       }
+      // Bloco que mudou de dono (arrastado, ou passado à cedida pelo "Assume a rota de") é decisão
+      // de alguém: a rota não o realinha. Realinhar levava o bloco da cedida para fora da janela da
+      // cessão, sem a validação do arrasto (auditoria, 11/12/2026).
+      // Só avisa quando a rota mudou e o bloco não acompanhou: com a rota igual, cada bloco passado à
+      // cedida virava uma linha "movido à mão" a cada geração (auditoria, 11/12/2026).
+      if (existente.funcionario_id !== item.funcionario_id) {
+        const rotaMudou =
+          (!!existente.origem_inicio && item.inicio_planejado !== existente.origem_inicio) ||
+          (item.duracao_min != null && existente.tempo_previsto_min !== item.duracao_min);
+        descartar(item, rotaMudou ? "movido_a_mao" : "ja_no_dia");
+        continue;
+      }
       // Mão humana vence a rota: se o bloco não está mais onde a rota o pôs,
       // alguém o moveu de propósito.
       if (existente.origem_inicio && existente.inicio_planejado !== existente.origem_inicio) {

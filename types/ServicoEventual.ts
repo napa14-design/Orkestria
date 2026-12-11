@@ -49,4 +49,11 @@ export interface ServicoEventual extends Auditoria {
    * empréstimo antigo, com o destino só no texto.
    */
   sede_destino_id?: string;
+  /**
+   * "Assume a rota de" (11/12/2026): na cessão, a pessoa da sede de DESTINO cuja rota a cedida
+   * assume nos dias em que ela estiver ausente (férias, por exemplo). Os blocos dela que cabem na
+   * janela passam sozinhos para a cedida — ao pedir e ao gerar o dia —, em vez de a coordenação
+   * repassá-los um a um todo dia. Só quem opera o destino grava; não muda depois de gravado.
+   */
+  assume_rota_de?: string;
 }

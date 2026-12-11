@@ -228,6 +228,31 @@ com a pessoa, sem aprovação; a origem é **avisada** e pode **tomar de volta**
 - **Limites conhecidos:** a visão da semana não mostra as cedidas; "Trocar tarefas" é só entre a equipe
   da sede; o que foi remanejado na origem não volta sozinho; o administrador segue podendo remanejar entre
   sedes sem cessão, como antes.
+- **Ficha impressa (11/12/2026):** a cedida sai na ficha do **destino**, só com os blocos que a cessão
+  cobre (sem cessão — devolvida, tomada de volta, ausente, transferida ou desligada — não sai), e só com o
+  nome. Na **origem**, os blocos de quem está emprestado(a) que caem na janela saem da ficha dela: são de
+  quem cobrir. Só os empréstimos gravados pela própria sede contam.
+
+#### "Assume a rota de" (11/12/2026)
+
+No pedido de cessão, quem opera o destino pode dizer **de quem é a rota** que a pessoa assume
+(`assume_rota_de`). Pedido da coordenação da UniBenfica: com a colega de férias, ela repassava a rota
+inteira um bloco por vez, todo dia.
+
+- **Quando aparece:** só no "Pedir de outra sede", e só se alguém da sede tem ausência no período pedido;
+  com uma só, ela já vem escolhida (dá para escolher "Ninguém"). Sem ausência no período, o campo nem existe.
+- **O que faz:** nos dias em que a titular está **ausente**, cada bloco dela que cabe **inteiro** na janela
+  passa para a cedida (`passarRotaAosCedidos`), com a observação "Rota de X (cessão)". Roda ao pedir (nos
+  dias que já têm agenda) e ao **gerar o dia** do destino, **antes** do remanejo automático das críticas.
+- **O que não faz:** não mexe em bloco feito, já começado, cancelado/remanejado, marcado pelo remanejo
+  automático ou que já mudou de dono; nem fora da janela. Passa pela mesma validação do arrasto e, com
+  **qualquer alerta** (choque, pausa da cedida, requisito, gênero, sobrecarga), o bloco fica com a ausente,
+  na Cobertura — a régua do remanejo automático.
+- **Quem pode:** só quem opera o destino grava (a origem recebe 403 antes de qualquer leitura). A titular
+  tem de ser do destino e estar no quadro até o último dia pedido. Não muda pela edição, e a cessão com
+  rota não muda de dia nem de horário (exclua e peça de novo). A origem não vê de quem é a rota.
+- **Limites:** ausência lançada depois de o dia ser gerado não dispara nada (passe pela Cobertura ou gere
+  o dia de novo); se a titular voltar antes, os blocos já passados continuam com a cedida.
 
 ### Remanejos do dia (24/11/2026)
 

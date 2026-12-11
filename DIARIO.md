@@ -7,6 +7,36 @@
 
 ---
 
+## 2026-12-11 — Cessão: "Assume a rota de" e a ficha da cedida
+
+Pedido da coordenação da UniBenfica (equipe pela metade nas férias, com gente emprestada do colégio): ela repassava
+a rota da colega de férias bloco por bloco, todo dia, e a pessoa emprestada não saía na ficha impressa para assinar.
+
+- **"Assume a rota de"** (campo `assume_rota_de` na cessão): no "Pedir de outra sede", quando alguém da sede tem
+  ausência no período, a coordenação diz de quem é a rota que a cedida assume (com uma ausente só, já vem escolhida).
+  Nos dias em que a titular está ausente, cada bloco dela que cabe inteiro na janela passa para a cedida
+  (`passarRotaAosCedidos`), ao pedir e ao **gerar o dia**, antes do remanejo das críticas. Mesma validação do arrasto;
+  com qualquer alerta, fica com a ausente, na Cobertura. O bloco guarda de quem era (`assumida_de`, novo em
+  `rotinas_planejadas`) e ganha a observação "Rota de X (cessão)".
+- **Composição com a rota padrão** (achados do auditor): `semCoberturas` devolve o bloco assumido à titular — salvar
+  um dia das férias como rota padrão, ou repetir o dia, copia a rota DELA. E o alinhamento da geração (`projecaoDia`)
+  não realinha mais bloco cujo dono difere do item da rota (vale para todo arrasto): realinhar levava o bloco da
+  cedida para fora da janela.
+- **Ficha impressa**: a cedida sai na ficha do destino, só com os blocos que a cessão cobre e só com o nome; na
+  origem, os blocos da janela do empréstimo saem da ficha de quem foi emprestado(a).
+- **Segurança**: só quem opera o destino grava (a origem leva 403 antes de qualquer leitura); titular conferida no
+  último dia antes de gravar o primeiro; id com formato conferido; a cessão com rota não muda dia nem horário pela
+  edição; a origem não recebe o campo no GET; `updateRotina` ganhou `seAindaFor` (não toma bloco que já mudou de dono).
+- **Limites**: ausência lançada depois de o dia gerado não dispara nada (gere de novo ou use a Cobertura); a
+  titular que volta antes não recebe de volta o que já passou; a crítica que o remanejo automático já deu a um colega
+  antes do pedido fica com ele.
+- Testes: `testes/assumeRota.test.ts` (31) e `testes/fichaCessao.test.ts` (9). Arquivos: `services/cessaoService.ts`,
+  `services/fichaPdf.ts`, `services/modelosService.ts`, `services/rotinasService.ts`,
+  `services/servicosEventuaisService.ts`, `app/api/servicos-eventuais/route.ts`, `components/EmprestimosEntreSedes.tsx`,
+  `lib/calculations.ts`, `lib/projecaoDia.ts`, `lib/schema.ts`, `types/`, `docs/02` e `docs/03`.
+
+---
+
 ## 2026-12-11 — Benfica (colégio): 2 ASG novas cadastradas (correção de dado, sem mudança de código)
 
 A pedido do dono, para a UniBenfica poder pedi-las por cessão durante as férias de lá. Dados do quadro da Infra
