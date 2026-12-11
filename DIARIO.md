@@ -7,6 +7,15 @@
 
 ---
 
+## 2026-12-11 — Benfica (colégio): 2 ASG novas cadastradas (correção de dado, sem mudança de código)
+
+A pedido do dono, para a UniBenfica poder pedi-las por cessão durante as férias de lá. Dados do quadro da Infra
+(nome completo, matrícula, empresa, admissão em 09/12); cadastradas pelo mesmo `createFuncionario` da tela, então cada
+uma gerou o evento `adm_` para o Chromos (conferido na leitura de volta). O quadro não traz horário: entraram com o
+mais comum das ASG da sede (07:00–17:00, pausas 09:00/11:30–13:00/15:00, seg–sáb), e a coordenação ajusta.
+
+---
+
 ## 2026-12-10 — Aldeota: as rotas que sobraram da planilha (correção de dado, sem mudança de código)
 
 As 3 rotas da planilha que ficaram de fora na entrada abaixo não têm a quem ir: os nomes não estão mais no quadro.
