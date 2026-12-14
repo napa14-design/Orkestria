@@ -7,6 +7,16 @@
 
 ---
 
+## 2026-12-14 — Cobertura de ausência: linhas em duas linhas fixas
+
+Pedido do dono, com print da tela da UniBenfica (44 tarefas na Cobertura): numa linha só, o nome longo da tarefa
+empurrava a caixa "remanejar para" para fora da tela, e cada linha quebrava num lugar diferente. Agora cada tarefa tem
+hora e nome em cima e, embaixo, a caixa (larga o bastante para ler "às HH:MM, no horário dela", até 520 px) com o
+"Mover" ao lado — igual em todas. Só layout, `components/agenda/CoberturaPanel.tsx`; a caixa ganhou rótulo para leitor
+de tela.
+
+---
+
 ## 2026-12-11 — Cessão: encaixe no horário da cedida
 
 A coordenação da UniBenfica tem as cedidas do colégio das 07 às 17 cobrindo gente que trabalha das 13 às 22h30. O

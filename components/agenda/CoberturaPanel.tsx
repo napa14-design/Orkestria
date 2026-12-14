@@ -167,26 +167,37 @@ export default function CoberturaPanel({
           const candidatos = candidatosPorOrfa.get(r.id) ?? [];
           const semAlerta = candidatos.filter((c) => c.alertas.length === 0);
           const comAlerta = candidatos.filter((c) => c.alertas.length > 0);
+          // Duas linhas fixas (11/12/2026): hora e tarefa; embaixo, a escolha e o "Mover". Numa linha só,
+          // o nome longo empurrava a caixa para fora da tela, e cada linha quebrava num lugar diferente.
           return (
             <div
               key={r.id}
-              style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 13 }}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "84px minmax(0, 1fr)",
+                gap: "4px 10px",
+                alignItems: "baseline",
+                fontSize: 13,
+                paddingBottom: 8,
+                borderBottom: "1px dashed var(--linha)",
+              }}
             >
-              <span className="num" style={{ color: "var(--tinta-2)", width: 84 }}>
+              <span className="num" style={{ color: "var(--tinta-2)" }}>
                 {r.inicio_planejado}–{r.fim_planejado}
               </span>
-              <span style={{ flex: 1, minWidth: 180 }}>
+              <span style={{ minWidth: 0 }}>
                 <strong>{tarefa?.nome_tarefa ?? "Tarefa"}</strong>{" "}
                 <span style={{ color: "var(--tinta-3)" }}>
                   (de {ausente?.nome ?? "?"} · {formatarDuracao(r.tempo_previsto_min)})
                 </span>
               </span>
               {aoMover && (
-                <>
+                <div style={{ gridColumn: 2, display: "flex", gap: 8, alignItems: "center", minWidth: 0 }}>
                   <select
                     value={destino}
                     onChange={(e) => setDestinos((d) => ({ ...d, [r.id]: e.target.value }))}
-                    style={{ fontSize: 12, padding: 4 }}
+                    aria-label={`Remanejar ${tarefa?.nome_tarefa ?? "tarefa"} das ${r.inicio_planejado} para`}
+                    style={{ fontSize: 12, padding: 4, flex: 1, minWidth: 0, maxWidth: 520 }}
                   >
                     <option value="">— remanejar para —</option>
                     {semAlerta.length > 0 && <optgroup label="Sem alerta">{semAlerta.map(opcao)}</optgroup>}
@@ -194,6 +205,7 @@ export default function CoberturaPanel({
                   </select>
                   <button
                     className="btn btn-mini btn-primario"
+                    style={{ flexShrink: 0 }}
                     disabled={!destino}
                     // A cedida que não trabalha no horário da tarefa recebe no primeiro horário livre dela.
                     onClick={() => aoMover(r.id, destino, candidatos.find((c) => c.funcionario.id === destino)?.inicio ?? r.inicio_planejado)}
@@ -201,7 +213,7 @@ export default function CoberturaPanel({
                   >
                     Mover →
                   </button>
-                </>
+                </div>
               )}
             </div>
           );
