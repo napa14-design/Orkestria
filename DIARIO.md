@@ -7,6 +7,23 @@
 
 ---
 
+## 2026-12-14 — Tela de erro no lugar da página branca
+
+Um "Mover" da Cobertura na UniBenfica terminou em página branca, sem gravar e sem nenhum pedido chegar ao servidor (sem
+log na Vercel) — erro de JavaScript na página, que o Next mostra como página branca ("Application error") quando não
+há `error.tsx`. Não deu para achar a causa sem a mensagem.
+
+- `components/TelaDeErro.tsx`, usado por `app/(app)/error.tsx` (erro numa tela: o menu continua) e `app/error.tsx`
+  (erro no layout das telas): "Algo deu errado nesta tela", o texto do erro, a tela e a hora, "Detalhes técnicos" (as
+  primeiras linhas da pilha), "Tentar de novo" (refaz a tela sem recarregar) e "Recarregar a página". Pede print ao
+  administrador se repetir. Só o texto do erro — nada do cadastro.
+- Conferido com uma página temporária que quebra de propósito (apagada antes do commit).
+- Os avisos `[medidor] não gravou a contagem de leituras ... DEADLINE_EXCEEDED` nos logs não têm relação: a gravação
+  da contagem é "por fora" e a função congela depois de responder; ela acorda minutos depois com o prazo estourado.
+  Só a contagem se perde.
+
+---
+
 ## 2026-12-14 — Cobertura de ausência: linhas em duas linhas fixas
 
 Pedido do dono, com print da tela da UniBenfica (44 tarefas na Cobertura): numa linha só, o nome longo da tarefa
