@@ -22,6 +22,7 @@ type Escritor = {
 import { obterAppAdmin } from "./firebaseAdmin";
 import { exigirId, semUndefined } from "./semUndefined";
 import { chaveDaAcao, Medidor } from "./medidorLeituras";
+import { after } from "next/server";
 
 /**
  * A ação e o pedido, postos nos cabeçalhos pelo middleware (`x-tela`, `x-metodo`, `x-rota`, `x-req`). Fora
@@ -63,8 +64,16 @@ export class FirebaseDataSource implements DataSource {
   private async contarLidos(tabela: string, n: number): Promise<void> {
     const { acao, pedido } = await acaoAtual();
     this.medidor.contar(acao, tabela, Math.max(1, n), pedido);
-    // Sem esperar: a leitura não paga a escrita da contagem. Se a instância dormir antes, a soma se perde.
-    void this.medidor.talvezDescarregar();
+    // Sem esperar: a leitura não paga a escrita da contagem. Mas não solta no ar: com `after`, a
+    // descarga roda depois da resposta e a Vercel segura a função até ela terminar. Solta, ela
+    // congelava junto com a função e acordava minutos depois com o prazo estourado
+    // ("[medidor] ... DEADLINE_EXCEEDED" nos logs, 14/12/2026) — e a soma se perdia.
+    // Fora de um pedido (script, teste) o `after` lança: aí vale o jeito antigo.
+    try {
+      after(() => this.medidor.talvezDescarregar());
+    } catch {
+      void this.medidor.talvezDescarregar();
+    }
   }
 
   async listar<K extends NomeTabela>(tabela: K): Promise<MapaTabelas[K][]> {

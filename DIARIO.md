@@ -7,6 +7,23 @@
 
 ---
 
+## 2026-12-15 — Leituras: pôr tarefa na agenda lê só os blocos da pessoa; o medidor não perde mais a contagem
+
+Diagnóstico do contador de leituras (`medicao_leituras`, 02 a 15/12): ~1,33 mi leituras do sistema (piso — ver abaixo),
+56% na Agenda. O maior consumo era **pôr uma tarefa na agenda** (`POST /api/rotinas`): 750 a 1.450 leituras por card
+solto, 24% de tudo (em 07/12, 152 cards custaram 220 mil leituras).
+
+- **Causa:** a validação do bloco novo lia o dia **da rede inteira** (`getRotinasByData(data)` sem sede, ~17 sedes) e
+  depois filtrava os blocos da pessoa. Agora lê só os dela, de qualquer sede (`getRotinasDaPessoaNoDia`, duas
+  igualdades, sem índice composto — conferido no Firestore real). Mesma validação: o choque com bloco dela em outra
+  sede (cessão) continua sendo visto. Teste em `testes/leituras.test.ts`, vermelho com o código antigo.
+- **Medidor:** a descarga da contagem era solta (`void`) e congelava com a função depois da resposta; acordava minutos
+  depois com `DEADLINE_EXCEEDED` e a soma se perdia — os números da medição são um piso. Agora vai em `after()` (a Vercel
+  segura a função até gravar); fora de um pedido (script, teste) segue o jeito antigo.
+- Fica para depois, com os números novos: lançar ausência (~1.440 leituras), o "Repetir o dia" (também lê o dia da rede).
+
+---
+
 ## 2026-12-14 — Tela de erro no lugar da página branca
 
 Um "Mover" da Cobertura na UniBenfica terminou em página branca, sem gravar e sem nenhum pedido chegar ao servidor (sem

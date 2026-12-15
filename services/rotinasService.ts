@@ -192,6 +192,20 @@ export async function getRotinasByData(
 }
 
 /**
+ * Os blocos de UMA pessoa num dia, de qualquer sede (duas igualdades: sem índice composto). É o que a
+ * validação de um bloco novo precisa — choque, intervalo, sobrecarga são dela. Antes o "pôr tarefa na
+ * agenda" lia o dia da rede inteira (~17 sedes × 130 blocos): 750 a 1.450 leituras por card solto, 24%
+ * das leituras do sistema (medição de 02 a 15/12/2026).
+ */
+export async function getRotinasDaPessoaNoDia(funcionarioId: string, data: string): Promise<RotinaPlanejada[]> {
+  const ds = await getDataSource();
+  return ds.consultar("rotinas_planejadas", [
+    { campo: "funcionario_id", op: "==", valor: funcionarioId },
+    { campo: "data", op: "==", valor: data },
+  ]);
+}
+
+/**
  * O dia da sede mudou desde `desde`? Compara quantos blocos e realizados existem (pega exclusão e criação)
  * e conta os alterados desde então (pega edição: toda gravação nessas tabelas carimba `atualizado_em`, no
  * `lib/historico.ts`). São contagens no índice, umas 4 leituras. Se a consulta falhar (índice ainda não
@@ -365,7 +379,8 @@ export async function createRotina(
     await Promise.all([
       ds.obter("locais", tarefa.local_id),
       resolverParametros(tarefa.sede_id),
-      getRotinasByData(entrada.data),
+      // Só os blocos DELA no dia (de qualquer sede, para a cessão): é tudo o que a validação usa.
+      getRotinasDaPessoaNoDia(entrada.funcionario_id, entrada.data),
       exigeRequisitos ? ds.listar("requisitos") : Promise.resolve([]),
       exigeRequisitos
         ? getQualificacoesDoFuncionario(entrada.funcionario_id)

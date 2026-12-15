@@ -250,3 +250,38 @@ describe("Agenda: perguntar antes de reler (lib/agendaMudou)", () => {
     vi.useRealTimers();
   });
 });
+
+describe("pôr tarefa na agenda: só os blocos da pessoa (medição de 02 a 15/12/2026)", () => {
+  it("não lê o dia da rede; o choque com bloco dela, em qualquer sede, continua recusando", async () => {
+    const { reiniciarBanco, MemoryDataSource } = await import("@/lib/memoryStore");
+    const { getDataSource } = await import("@/lib/datasource");
+    const { createRotina } = await import("@/services/rotinasService");
+    const { funcionario, local, tarefa } = await import("./fixtures");
+    reiniciarBanco();
+    const d = await getDataSource();
+    const sede = await d.obter("sedes", "christus_dt");
+    for (const id of ["s1", "s2"]) await d.criar("sedes", { ...sede!, id, nome_sede: id });
+    await d.criar("funcionarios", funcionario({ id: "f1", nome: "Pessoa 1", sede_id: "s1" }));
+    await d.criar("funcionarios", funcionario({ id: "f2", nome: "Pessoa 2", sede_id: "s1" }));
+    for (const s of ["s1", "s2"]) {
+      await d.criar("locais", local({ id: `l-${s}`, sede_id: s }));
+      await d.criar("tarefas", tarefa({ id: `t-${s}`, local_id: `l-${s}`, sede_id: s }));
+    }
+    const DIA = "2026-12-15"; // terça
+    const bloco = (id: string, funcionario_id: string, sede_id: string, inicio: string, fim: string) =>
+      d.criar("rotinas_planejadas", {
+        id, data: DIA, funcionario_id, sede_id, tarefa_id: `t-${sede_id}`, local_id: `l-${sede_id}`, inicio_planejado: inicio, fim_planejado: fim,
+        tempo_previsto_min: 30, tempo_visual_min: 30, blocos_ocupados: 1, status: "planejada", observacao: "", supervisor_id: "u", criado_em: "", atualizado_em: "",
+      });
+    await bloco("outra-pessoa", "f2", "s1", "08:00", "08:30");
+    await bloco("dela-em-outra-sede", "f1", "s2", "09:00", "09:30");
+    const espiao = vi.spyOn(MemoryDataSource.prototype, "consultar");
+    const pedido = (inicio: string) => createRotina({ data: DIA, funcionario_id: "f1", tarefa_id: "t-s1", inicio_planejado: inicio } as never, "t@t.com");
+    await pedido("08:00"); // a outra pessoa no mesmo horário não atrapalha
+    await expect(pedido("09:00")).rejects.toThrow(); // o bloco dela, mesmo em outra sede, choca
+    const doDia = espiao.mock.calls.filter(([t]) => t === "rotinas_planejadas").map(([, c]) => (c as { campo: string }[]).map((x) => x.campo).sort().join("+"));
+    espiao.mockRestore();
+    expect(doDia.length).toBeGreaterThan(0);
+    expect(doDia.every((c) => c === "data+funcionario_id")).toBe(true);
+  });
+});
