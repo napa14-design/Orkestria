@@ -7,6 +7,21 @@
 
 ---
 
+## 2026-12-16 — Resumo do Chromos: o mês corrente fica 6 h no cache (era 30 min)
+
+A medição mostrou o resumo do Chromos (`/api/chromos/resumo`) como o maior gasto, e crescendo: cada geração relê o mês
+inteiro de todas as sedes, então o custo sobe até o dia 31 (3,9 mil leituras por chamada em 02/12; 31,6 mil em 15/12, 4
+chamadas = metade das leituras do dia). O Chromos chama de 1 a 4 vezes por dia, espaçado, e com 30 min de cache quase
+toda chamada relia tudo. Decisão do dono: o resumo pode mostrar até 6 h de atraso (`CACHE_BANCO_MS`,
+`services/resumoExecutivoService.ts`). Período fechado continua guardado por um dia.
+
+- `testes/cache-resumo.test.ts`: 5h50 ainda vale, 6h01 venceu. O teste agora usa um período só dele — o cache em memória
+  vale para o arquivo inteiro, e o período de outro teste voltava da memória sem gravar no banco (com 30 min passava
+  despercebido).
+- Se ainda pesar no fim do mês: guardar os dias já fechados e recalcular só o de hoje.
+
+---
+
 ## 2026-12-15 — Leituras: pôr tarefa na agenda lê só os blocos da pessoa; o medidor não perde mais a contagem
 
 Diagnóstico do contador de leituras (`medicao_leituras`, 02 a 15/12): ~1,33 mi leituras do sistema (piso — ver abaixo),

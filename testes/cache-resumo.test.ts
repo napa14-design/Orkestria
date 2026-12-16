@@ -24,7 +24,7 @@ describe("resumo do Chromos com cache no banco", () => {
     const primeiro = await resumoExecutivo("2099-03", "2099-03", T0);
     expect(consultar).toHaveBeenCalled();
     const guardado = await ds.obter("cache_resumo", "v4_2099-03_2099-03");
-    expect(guardado?.expira_em).toBe(depois(30 * MIN).toISOString());
+    expect(guardado?.expira_em).toBe(depois(6 * 60 * MIN).toISOString());
 
     consultar.mockClear();
     // 6 min: o cache em memória (5 min) já venceu — é a "outra instância".
@@ -33,14 +33,18 @@ describe("resumo do Chromos com cache no banco", () => {
     expect(segundo).toEqual(primeiro);
   });
 
-  it("mês aberto vence em 30 min; período fechado, em um dia", async () => {
+  it("mês aberto vence em 6 h (16/12/2026: eram 30 min); período fechado, em um dia", async () => {
     const ds = await getDataSource();
-    await resumoExecutivo("2099-03", "2099-03", T0);
+    // Período que nenhum outro teste usa: o cache em MEMÓRIA vale para o arquivo todo, e um período já
+    // lembrado por outro teste voltava da memória sem gravar no banco (que este teste quer medir).
+    await resumoExecutivo("2099-02", "2099-03", T0);
     await resumoExecutivo("2099-01", "2099-01", T0);
     const consultar = vi.spyOn(ds, "consultar");
     await resumoExecutivo("2099-01", "2099-01", depois(20 * 60 * MIN)); // 20 h: fechado ainda vale
     expect(consultar).not.toHaveBeenCalled();
-    await resumoExecutivo("2099-03", "2099-03", depois(31 * MIN)); // aberto venceu
+    await resumoExecutivo("2099-02", "2099-03", depois(5 * 60 * MIN + 50 * MIN)); // 5h50: aberto ainda vale
+    expect(consultar).not.toHaveBeenCalled();
+    await resumoExecutivo("2099-02", "2099-03", depois(6 * 60 * MIN + MIN)); // 6h01: aberto venceu
     expect(consultar).toHaveBeenCalled();
     consultar.mockClear();
     await resumoExecutivo("2099-01", "2099-01", depois(25 * 60 * MIN)); // fechado venceu

@@ -22,7 +22,11 @@ const cache = new Map<string, { corpo: Resumo; expiraEm: number }>();
  * No banco (`cache_resumo`), a releitura custa UMA leitura. Período que já
  * fechou quase não muda (só realizado lançado atrasado): guarda por um dia.
  */
-const CACHE_BANCO_MS = 30 * 60 * 1000;
+// Mês corrente: 6 h (era 30 min até 16/12/2026). Cada geração relê o mês inteiro de todas as sedes,
+// e isso cresce até o dia 31 (31,6 mil leituras por chamada em 15/12, metade das leituras do dia);
+// o Chromos chama de 1 a 4 vezes por dia, espaçado, e com 30 min quase toda chamada relia tudo.
+// Decisão do dono: o resumo pode mostrar até 6 h de atraso.
+const CACHE_BANCO_MS = 6 * 60 * 60 * 1000;
 const CACHE_BANCO_FECHADO_MS = 24 * 60 * 60 * 1000;
 
 function lembrar(chave: string, corpo: Resumo, agora: Date) {
