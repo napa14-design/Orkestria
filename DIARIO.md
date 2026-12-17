@@ -7,6 +7,30 @@
 
 ---
 
+## 2026-12-17 — CESIU: rota semanal (uma rota padrão por dia da semana), sem sábado (correção de dado, sem mudança de código)
+
+Planilha nova da coordenação, com a rota de cada pessoa **diferente em cada dia, de segunda a sexta**, e uma pessoa
+nova no lugar de outra da equipe. Decisões do dono: a pessoa que sai deixa a rota (o cadastro dela é tratado pela
+tela); a nova entra **provisória**; o sábado sai; as listas sem horário de cada dia entram depois da saída, como na
+rota antiga da CESIU.
+
+- **Caminho:** cada dia da semana importado numa data de trabalho vazia (01 a 05/03/2027) pelo `aplicarImportacao` e
+  marcado como padrão daquele dia pelo `usarDiaComoPadrao` ("Rota padrão · seg" … "· sex"); as camadas antigas que
+  sobraram (o "todo dia", 159 itens, e o sábado, 21) apagadas; os blocos de trabalho apagados. Ensaio no banco de
+  memória com os nomes reais da sede antes, mesmo resultado.
+- **Resultado:** 717 itens de rota (143, 145, 142, 145 e 142 por dia); 9 locais e 47 tarefas novos (107 e 170 no
+  total), todas com grupo de atividade; projeção sem gravar: segunda 143 blocos, terça 145, sábado 0.
+- **Planilha → cadastro:** vale o horário; LANCHE/INTERVALO viram pausa na ficha (o lanche da tarde que muda de horário
+  conforme o dia ficou fora: aparece como tempo livre); "Lanche" escrito num banheiro virou limpeza de WC; nomes que já
+  existiam com outra grafia foram para o local/tarefa do cadastro; a lista sem horário depois da saída entra em
+  sequência a partir da saída, com a duração do mesmo setor na semana (ou 10 min). Escala seg–sex.
+- **Pessoa nova provisória:** não está no Quadro da Infra e não tem dado do RH. Entrou só no Orkestria, com os campos
+  do RH vazios e uma observação na ficha, **sem** o aviso de admissão ao Chromos (a CESIU é sede em que o aviso é
+  aplicado sozinho; uma matrícula inventada iria parar lá). Quando o RH chegar: completar a ficha e enviar a admissão.
+- Nada de bloco antigo para limpar: a CESIU não tinha dia gerado de 17/12 em diante.
+
+---
+
 ## 2026-12-16 — Resumo do Chromos: o mês corrente fica 6 h no cache (era 30 min)
 
 A medição mostrou o resumo do Chromos (`/api/chromos/resumo`) como o maior gasto, e crescendo: cada geração relê o mês
